@@ -613,13 +613,11 @@ function WM:Route(quiet, justDone)
       local faction = PlayerFaction()
       for _, t in ipairs(WM.TRANSPORTS or {}) do
         if not t.f or t.f == faction then
-          local ca, ax, ay = WorldPos(t.a[1], t.a[2], t.a[3])
-          local cb, bx, by = WorldPos(t.b[1], t.b[2], t.b[3])
+          local ca, ax, ay = WorldPos(t.from[1], t.from[2], t.from[3])
+          local cb, bx, by = WorldPos(t.to[1], t.to[2], t.to[3])
           local from, to
           if ca == cont and cb == otherCont then
-            from, to = { wx = ax, wy = ay, dock = t.a }, { wx = bx, wy = by, dock = t.b }
-          elseif cb == cont and ca == otherCont then
-            from, to = { wx = bx, wy = by, dock = t.b }, { wx = ax, wy = ay, dock = t.a }
+            from, to = { wx = ax, wy = ay, dock = t.from }, { wx = bx, wy = by, dock = t.to }
           end
           if from then
             local p1, l1 = TourPath(start, here, from)
@@ -631,7 +629,8 @@ function WM:Route(quiet, justDone)
       if best then
         add(best.p1)
         local d = best.from.dock
-        ordered[#ordered + 1] = { dock = true, name = fmt("%s to %s", best.t.kind, best.to.dock[4]), kind = best.t.kind, to = best.to.dock[4], from = d[4],
+        ordered[#ordered + 1] = { dock = true, name = fmt("%s to %s", best.t.kind, best.to.dock[4]), kind = best.t.kind,
+          to = best.to.dock[4] .. (best.t.via and (" (via " .. best.t.via .. ")") or ""), from = d[4],
           map = d[1], x = d[2], y = d[3], toCont = otherCont, items = {} }
         add(best.p2)
       else

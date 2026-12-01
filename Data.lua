@@ -576,13 +576,28 @@ WM.FAVOR_INFO = {
   "Forger's Quill (Honored, 15 Favor) rerolls an order into another of the same tier.",
 }
 
--- Boats and zeppelins between Eastern Kingdoms and Kalimdor: { uiMap, x, y, dock name } on each side.
--- f = faction that can use it (nil = everyone). Used by the delivery route.
--- Positions are the Forever spawns of the shipmasters and zeppelin masters in Questie's Forever database
--- (Grimble/Grizzlowe; Frezza, Snurk Bucksquick, Zapetta, Hin Denburg, Nez'raz, Squibby Overspeck).
--- Alliance boats (Menethil etc.) have no NPC in that data, so they are not listed until confirmed in game.
+-- Boats and zeppelins between Eastern Kingdoms and Kalimdor, one entry per direction:
+-- from/to = { uiMap, x, y, dock name }; f = faction that can use it (nil = everyone). Used by the delivery route.
+-- Dock positions are the Forever "/way" values from Wowhead's Forever transport guide (patch 1.60.1, 2026-11-30),
+-- cross-checked against Method and ConquestCapped and the Forever NPC spawns in Questie's database.
 WM.TRANSPORTS = {
-  { kind = "Boat",     a = { 1434, 26.1, 73.4, "Booty Bay" },       b = { 1413, 63.5, 38.6, "Ratchet" } },
-  { kind = "Zeppelin", f = "Horde", a = { 1420, 61.3, 59.0, "Tirisfal Glades" }, b = { 1411, 50.8, 13.2, "Orgrimmar" } },
-  { kind = "Zeppelin", f = "Horde", a = { 1434, 31.5, 29.6, "Grom'gol" },        b = { 1411, 50.8, 13.2, "Orgrimmar" } },
+  -- goblin boats (everyone)
+  { kind = "Boat", from = { 1413, 63.8, 38.8, "Ratchet" },          to = { 1434, 25.7, 73.1, "Booty Bay" } },
+  { kind = "Boat", from = { 1434, 25.7, 73.1, "Booty Bay" },        to = { 1413, 63.8, 38.8, "Ratchet" } },
+  { kind = "Ferry", from = { 1446, 68.6, 23.0, "Steamwheedle Port" }, to = { 2548, 80.6, 54.6, "Powderfuse Port" } },
+  { kind = "Ferry", from = { 2548, 80.6, 54.6, "Powderfuse Port" },   to = { 1446, 68.6, 23.0, "Steamwheedle Port" } },
+  -- Alliance ships
+  { kind = "Boat", f = "Alliance", from = { 1453, 21.8, 56.9, "Stormwind Harbor" }, to = { 1439, 30.5, 40.9, "Auberdine" } },
+  { kind = "Boat", f = "Alliance", from = { 1439, 30.5, 40.9, "Auberdine" },        to = { 1453, 21.8, 56.9, "Stormwind Harbor" } },
+  { kind = "Boat", f = "Alliance", from = { 1437, 4.7, 63.8, "Menethil Harbor" },   to = { 1445, 71.7, 56.7, "Theramore" } },
+  { kind = "Boat", f = "Alliance", from = { 1445, 71.7, 56.7, "Theramore" },        to = { 1437, 4.7, 63.8, "Menethil Harbor" } },
+  -- one-way coastal loop: Menethil -> Southshore -> Auberdine -> Menethil
+  { kind = "Boat", f = "Alliance", from = { 1437, 4.5, 56.7, "Menethil Harbor" },   to = { 1439, 32.3, 44.1, "Auberdine" }, via = "Southshore" },
+  { kind = "Boat", f = "Alliance", from = { 1424, 50.7, 70.4, "Southshore" },       to = { 1439, 32.3, 44.1, "Auberdine" } },
+  { kind = "Boat", f = "Alliance", from = { 1439, 32.3, 44.1, "Auberdine" },        to = { 1437, 4.5, 56.7, "Menethil Harbor" } },
+  -- Horde zeppelins
+  { kind = "Zeppelin", f = "Horde", from = { 1411, 51.0, 13.9, "Orgrimmar" },       to = { 1420, 60.6, 58.9, "Undercity" } },
+  { kind = "Zeppelin", f = "Horde", from = { 1420, 60.6, 58.9, "Undercity" },       to = { 1411, 51.0, 13.9, "Orgrimmar" } },
+  { kind = "Zeppelin", f = "Horde", from = { 1411, 50.5, 12.7, "Orgrimmar" },       to = { 1434, 31.2, 30.4, "Grom'gol" } },
+  { kind = "Zeppelin", f = "Horde", from = { 1434, 31.2, 30.4, "Grom'gol" },        to = { 1411, 50.5, 12.7, "Orgrimmar" } },
 }
