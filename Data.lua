@@ -575,3 +575,14 @@ WM.FAVOR_INFO = {
   "Writs drop as Sealed Journeyman's/Expert's/Artisan's Writs (tradeable). Opening gives a random order of that tier.",
   "Forger's Quill (Honored, 15 Favor) rerolls an order into another of the same tier.",
 }
+
+-- Boats and zeppelins between Eastern Kingdoms and Kalimdor: { uiMap, x, y, dock name } on each side.
+-- f = faction that can use it (nil = everyone). Used by the delivery route.
+-- Positions are the Forever spawns of the shipmasters and zeppelin masters in Questie's Forever database
+-- (Grimble/Grizzlowe; Frezza, Snurk Bucksquick, Zapetta, Hin Denburg, Nez'raz, Squibby Overspeck).
+-- Alliance boats (Menethil etc.) have no NPC in that data, so they are not listed until confirmed in game.
+WM.TRANSPORTS = {
+  { kind = "Boat",     a = { 1434, 26.1, 73.4, "Booty Bay" },       b = { 1413, 63.5, 38.6, "Ratchet" } },
+  { kind = "Zeppelin", f = "Horde", a = { 1420, 61.3, 59.0, "Tirisfal Glades" }, b = { 1411, 50.8, 13.2, "Orgrimmar" } },
+  { kind = "Zeppelin", f = "Horde", a = { 1434, 31.5, 29.6, "Grom'gol" },        b = { 1411, 50.8, 13.2, "Orgrimmar" } },
+}

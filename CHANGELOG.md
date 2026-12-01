@@ -5,6 +5,8 @@
 - The delivery route now keeps going on its own: after you turn in a writ, it sets a waypoint to the next stop and prints one line with how many stops are left.
 - Writs whose requested item isn't in your bags are left out of the route and listed at the bottom, so a writ you couldn't buy for no longer blocks it.
 - Alt-click a writ in the list to skip it in the route until the daily reset. Skipped writs show "skipped" in the list; Alt-click again to bring one back.
+- Smarter route order: after picking the nearest stop each time, it untangles the route by reversing any stretch that makes the whole trip shorter, so you no longer fly back for one stranded stop.
+- The route knows the boat and zeppelin between continents: it finishes the continent you're on, sends you to the dock that makes the whole trip shortest, then starts on the other side with the nearest stop. When you arrive, the next stop is set automatically. Built in: the Booty Bay to Ratchet boat for everyone, and the Orgrimmar zeppelins to Tirisfal Glades and Grom'gol for the Horde. Alliance boats come in a later version.
 
 ## v1.0.12 (2026-11-28)
 

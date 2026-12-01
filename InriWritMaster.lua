@@ -516,6 +516,42 @@ local function PlayerWorld()
   return WorldPos(map, px * 100, py * 100)
 end
 
+local function Dist(a, b)
+  if a.dummy or b.dummy then return 0 end
+  local dx, dy = a.wx - b.wx, a.wy - b.wy
+  return math.sqrt(dx * dx + dy * dy)
+end
+
+-- Path from start through all stops, ending at finish (or anywhere when finish is nil).
+-- Nearest neighbour first, then a 2-opt pass that reverses any stretch that makes the trip shorter.
+local function TourPath(start, stops, finish)
+  local rest, p, cur = {}, { start }, start
+  for i, s in ipairs(stops) do rest[i] = s end
+  while #rest > 0 do
+    local bi, bd = 1, huge
+    for i, s in ipairs(rest) do local d = Dist(cur, s); if d < bd then bi, bd = i, d end end
+    cur = table.remove(rest, bi); p[#p + 1] = cur
+  end
+  p[#p + 1] = finish or { dummy = true }
+  local n, improved, guard = #p, true, 0
+  while improved and guard < 50 do
+    improved, guard = false, guard + 1
+    for i = 2, n - 2 do
+      for j = i + 1, n - 1 do
+        if Dist(p[i - 1], p[j]) + Dist(p[i], p[j + 1]) < Dist(p[i - 1], p[i]) + Dist(p[j], p[j + 1]) - 0.01 then
+          local x, y = i, j
+          while x < y do p[x], p[y] = p[y], p[x]; x, y = x + 1, y - 1 end
+          improved = true
+        end
+      end
+    end
+  end
+  local out, len = {}, 0
+  for k = 2, n - 1 do out[#out + 1] = p[k] end
+  for k = 1, n - 1 do len = len + Dist(p[k], p[k + 1]) end
+  return out, len
+end
+
 -- quiet: called automatically after a turn-in; prints one line and moves the waypoint to the next stop.
 -- justDone: quest ID that was just turned in (the quest log may not show it as completed yet).
 function WM:Route(quiet, justDone)
@@ -545,7 +581,7 @@ function WM:Route(quiet, justDone)
   if #list == 0 then
     WM.routeActive = false
     if quiet then
-      Print(col("gold", "Route done.") .. (#needItem > 0 and fmt(" %d %s still need their item.", #needItem, #needItem == 1 and "writ" or "writs") or ""))
+      Print(col("gold", "Route done.") .. (#needItem > 0 and (#needItem == 1 and " 1 writ still needs its item." or fmt(" %d writs still need their item.", #needItem)) or ""))
       return
     end
     if #unknown == 0 and #needItem == 0 then
@@ -555,51 +591,95 @@ function WM:Route(quiet, justDone)
     end
   end
 
-  -- nearest-neighbour ordering from the player's position (falls back to zone grouping)
+  -- Order: nearest neighbour from the player, untangled with 2-opt. Stops on the other continent are
+  -- reached by the best boat or zeppelin for the player's faction (shortest total trip).
   local cont, cx, cy = PlayerWorld()
   local ordered = {}
+  WM.routeCrossing = nil
   if cont then
-    for _, s in ipairs(list) do s.cont, s.wx, s.wy = WorldPos(s.map, s.x, s.y) end
-    while #list > 0 do
-      local bi, bd = 1, huge
-      for i, s in ipairs(list) do
-        local d
-        if s.cont and s.cont == cont then d = (s.wx - cx) ^ 2 + (s.wy - cy) ^ 2
-        elseif s.cont then d = 1e12 else d = 1e13 end
-        if d < bd then bi, bd = i, d end
-      end
-      local s = table.remove(list, bi)
-      ordered[#ordered + 1] = s
-      if s.cont then cont, cx, cy = s.cont, s.wx, s.wy end
+    local here, there, nocoord, otherCont = {}, {}, {}, nil
+    for _, s in ipairs(list) do
+      s.cont, s.wx, s.wy = WorldPos(s.map, s.x, s.y)
+      if not s.cont then nocoord[#nocoord + 1] = s
+      elseif s.cont == cont then here[#here + 1] = s
+      else there[#there + 1] = s; otherCont = otherCont or s.cont end
     end
+    local start = { wx = cx, wy = cy }
+    local function add(p) for _, s in ipairs(p) do ordered[#ordered + 1] = s end end
+    if #there == 0 then
+      add((TourPath(start, here)))
+    else
+      local best
+      local faction = PlayerFaction()
+      for _, t in ipairs(WM.TRANSPORTS or {}) do
+        if not t.f or t.f == faction then
+          local ca, ax, ay = WorldPos(t.a[1], t.a[2], t.a[3])
+          local cb, bx, by = WorldPos(t.b[1], t.b[2], t.b[3])
+          local from, to
+          if ca == cont and cb == otherCont then
+            from, to = { wx = ax, wy = ay, dock = t.a }, { wx = bx, wy = by, dock = t.b }
+          elseif cb == cont and ca == otherCont then
+            from, to = { wx = bx, wy = by, dock = t.b }, { wx = ax, wy = ay, dock = t.a }
+          end
+          if from then
+            local p1, l1 = TourPath(start, here, from)
+            local p2, l2 = TourPath(to, there)
+            if not best or l1 + l2 < best.len then best = { len = l1 + l2, p1 = p1, p2 = p2, from = from, to = to, t = t } end
+          end
+        end
+      end
+      if best then
+        add(best.p1)
+        local d = best.from.dock
+        ordered[#ordered + 1] = { dock = true, name = fmt("%s to %s", best.t.kind, best.to.dock[4]), kind = best.t.kind, to = best.to.dock[4], from = d[4],
+          map = d[1], x = d[2], y = d[3], toCont = otherCont, items = {} }
+        add(best.p2)
+      else
+        add((TourPath(start, here)))
+        add((TourPath({ wx = there[1].wx, wy = there[1].wy }, there)))
+      end
+    end
+    add(nocoord)
   else
     table.sort(list, function(a, b) return (ZoneName(a.map) or "") < (ZoneName(b.map) or "") end)
     ordered = list
   end
-  WM.routeActive = #ordered > 0
+  local deliveries = 0
+  for _, s in ipairs(ordered) do if not s.dock then deliveries = deliveries + 1 end end
+  WM.routeActive = deliveries > 0
+  if ordered[1] and ordered[1].dock then WM.routeCrossing = ordered[1].toCont end
 
   if quiet then
     local n = ordered[1]
     if n then
-      Print(fmt("%s %s — %s %s%s", col("gold", "Next stop:"), col("white", n.name), col("gold", ZoneName(n.map) or "?"),
-        col("white", fmt("(%.1f, %.1f)", n.x, n.y)), col("grey", fmt("  %d left", #ordered))))
+      local what = n.dock and fmt("%s %s", col("gold", "Next:"), col("white", n.name .. " from " .. n.from))
+        or fmt("%s %s", col("gold", "Next stop:"), col("white", n.name))
+      Print(fmt("%s — %s %s%s", what, col("gold", ZoneName(n.map) or "?"),
+        col("white", fmt("(%.1f, %.1f)", n.x, n.y)), col("grey", fmt("  %d left", deliveries))))
       self:Waypoint(n.map, n.x, n.y, n.name, true)
     end
     return
   end
 
-  if #ordered > 0 then
-    Print(col("gold", "Delivery route") .. fmt(" (%d stops)", #ordered) .. col("grey", "  the next stop is set automatically after each turn-in"))
+  if deliveries > 0 then
+    Print(col("gold", "Delivery route") .. fmt(" (%d stops)", deliveries) .. col("grey", "  the next stop is set automatically after each turn-in"))
   else
     Print(col("gold", "Delivery route:") .. " nothing ready to deliver.")
   end
-  local lastZone
-  for i, s in ipairs(ordered) do
-    local zone = ZoneName(s.map)
-    if zone ~= lastZone then DEFAULT_CHAT_FRAME:AddMessage("  " .. col("gold", zone)); lastZone = zone end
-    local names = {}
-    for _, w in ipairs(s.items) do names[#names + 1] = col("green", ItemName(w.i) or ("item " .. w.i)) end
-    DEFAULT_CHAT_FRAME:AddMessage(fmt("   %d. %s (%.1f, %.1f): %s", i, col("white", s.name), s.x, s.y, table.concat(names, ", ")))
+  local lastZone, i = nil, 0
+  for _, s in ipairs(ordered) do
+    if s.dock then
+      DEFAULT_CHAT_FRAME:AddMessage(fmt("  %s %s", col("orange", "Take the " .. s.kind:lower() .. " to " .. s.to .. ":"),
+        col("white", fmt("%s, %s (%.1f, %.1f)", s.from, ZoneName(s.map) or "?", s.x, s.y))))
+      lastZone = nil
+    else
+      local zone = ZoneName(s.map)
+      if zone ~= lastZone then DEFAULT_CHAT_FRAME:AddMessage("  " .. col("gold", zone)); lastZone = zone end
+      local names = {}
+      for _, w in ipairs(s.items) do names[#names + 1] = col("green", ItemName(w.i) or ("item " .. w.i)) end
+      i = i + 1
+      DEFAULT_CHAT_FRAME:AddMessage(fmt("   %d. %s (%.1f, %.1f): %s", i, col("white", s.name), s.x, s.y, table.concat(names, ", ")))
+    end
   end
   for _, w in ipairs(unknown) do
     DEFAULT_CHAT_FRAME:AddMessage("   ? " .. col("orange", ItemName(w.i) or w.i) .. col("grey", " — customer not known yet; it is saved when you turn this writ in"))
@@ -1946,7 +2026,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     ScanBags()
     for _, e in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_COMPLETE", "QUEST_TURNED_IN", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE",
                          "MERCHANT_SHOW", "GET_ITEM_INFO_RECEIVED", "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "UPDATE_FACTION", "CURRENCY_DISPLAY_UPDATE",
-                         "AUCTION_HOUSE_CLOSED" }) do
+                         "AUCTION_HOUSE_CLOSED", "ZONE_CHANGED_NEW_AREA" }) do
       pcall(ev.RegisterEvent, ev, e)
     end
     -- refresh as soon as Auctionator stores new prices (full scan or a search)
@@ -1968,6 +2048,12 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if not WM.qlPending then
       WM.qlPending = true
       C_Timer.After(1, function() WM.qlPending = false; if LearnFromQuestLog() > 0 then WM:QueueRefresh() end end)
+    end
+  elseif event == "ZONE_CHANGED_NEW_AREA" then
+    -- crossed to the other continent on a boat or zeppelin: point at the first stop there
+    if WM.routeActive and WM.routeCrossing and PlayerWorld() == WM.routeCrossing then
+      WM.routeCrossing = nil
+      C_Timer.After(1, function() WM:Route(true) end)
     end
   elseif event == "QUEST_TURNED_IN" then
     if WM.byQuest[arg1] then
