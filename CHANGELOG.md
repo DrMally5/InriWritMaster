@@ -1,5 +1,11 @@
 # Inri's WritMaster
 
+## v1.0.13 (2026-12-01)
+
+- The delivery route now keeps going on its own: after you turn in a writ, it sets a waypoint to the next stop and prints one line with how many stops are left.
+- Writs whose requested item isn't in your bags are left out of the route and listed at the bottom, so a writ you couldn't buy for no longer blocks it.
+- Alt-click a writ in the list to skip it in the route until the daily reset. Skipped writs show "skipped" in the list; Alt-click again to bring one back.
+
 ## v1.0.12 (2026-11-28)
 
 - Russian clients: the dot separator in tooltips and labels no longer shows as a square. The default Cyrillic font doesn't have it, so ruRU now uses a dot the font supports. Thanks to refaim for the report.
