@@ -552,15 +552,16 @@ local function TourPath(start, stops, finish)
   return out, len
 end
 
--- quiet: called automatically after a turn-in; prints one line and moves the waypoint to the next stop.
+-- Works out the delivery route for the writs in your bags.
 -- justDone: quest ID that was just turned in (the quest log may not show it as completed yet).
-function WM:Route(quiet, justDone)
+function WM:BuildRoute(justDone)
+  justDone = justDone or WM.lastJustDone
   ScanBags()
-  local stops, unknown, needItem, skipped = {}, {}, {}, 0
+  local stops, unknown, needItem, skippedList = {}, {}, {}, {}
   for _, w in ipairs(WM.WRITS) do
     if (WM.owned[w.w] or 0) > 0 and not IsDoneToday(w.q) and w.q ~= justDone then
       if RouteSkipped(w.q) then
-        skipped = skipped + 1
+        skippedList[#skippedList + 1] = w
       elseif (WM.owned[w.i] or 0) < (w.n or 1) then
         needItem[#needItem + 1] = w
       else
@@ -577,19 +578,6 @@ function WM:Route(quiet, justDone)
   end
   local list = {}
   for _, s in pairs(stops) do list[#list + 1] = s end
-
-  if #list == 0 then
-    WM.routeActive = false
-    if quiet then
-      Print(col("gold", "Route done.") .. (#needItem > 0 and (#needItem == 1 and " 1 writ still needs its item." or fmt(" %d writs still need their item.", #needItem)) or ""))
-      return
-    end
-    if #unknown == 0 and #needItem == 0 then
-      Print(skipped > 0 and fmt("Nothing to deliver: %d writs are skipped (Alt-click a writ to bring it back).", skipped)
-        or "No undelivered Craftsman's Writs in your bags.")
-      return
-    end
-  end
 
   -- Order: nearest neighbour from the player, untangled with 2-opt. Stops on the other continent are
   -- reached by the best boat or zeppelin for the player's faction (shortest total trip).
@@ -647,6 +635,29 @@ function WM:Route(quiet, justDone)
   for _, s in ipairs(ordered) do if not s.dock then deliveries = deliveries + 1 end end
   WM.routeActive = deliveries > 0
   if ordered[1] and ordered[1].dock then WM.routeCrossing = ordered[1].toCont end
+  local R = { ordered = ordered, unknown = unknown, needItem = needItem, skipped = skippedList, deliveries = deliveries }
+  WM.lastRoute = R
+  return R
+end
+
+-- quiet: called automatically after a turn-in; prints one line and moves the waypoint to the next stop.
+-- Otherwise prints the whole route in chat (and shows it in the window when that is open on the route).
+function WM:Route(quiet, justDone)
+  local R = self:BuildRoute(justDone)
+  local ordered, unknown, needItem, deliveries, skipped = R.ordered, R.unknown, R.needItem, R.deliveries, #R.skipped
+  local ui = WM.UI
+  if ui and ui.frame and ui.frame:IsShown() and ui.tab == 5 then WM:Refresh() end
+  if deliveries == 0 then
+    if quiet then
+      Print(col("gold", "Route done.") .. (#needItem == 0 and "" or (#needItem == 1 and " 1 writ still needs its item." or fmt(" %d writs still need their item.", #needItem))))
+      return
+    end
+    if #unknown == 0 and #needItem == 0 then
+      Print(skipped > 0 and fmt("Nothing to deliver: %d writs are skipped (Alt-click a writ to bring it back).", skipped)
+        or "No undelivered Craftsman's Writs in your bags.")
+      return
+    end
+  end
 
   if quiet then
     local n = ordered[1]
@@ -1201,7 +1212,7 @@ local function BuildFrame()
   UI.btnList:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Shop list", 1, 0.82, 0)
     GameTooltip:AddLine("Creates an Auctionator shopping list called 'WritMaster' for today's writs and crates: the writ or crate itself if you don't have it, plus the item (or its materials if crafting is cheaper) and the cheapest crate filling. With nothing planned it uses the writs in your bags. It is refreshed automatically when you open the Auction House.", 1, 1, 1, true); GameTooltip:Show() end)
   UI.btnList:HookScript("OnLeave", function() GameTooltip:Hide() end)
-  UI.btnRoute = Button(f, "Route", 66, 20, function() WM:Route() end)
+  UI.btnRoute = Button(f, "Route", 66, 20, function() WM:RouteButton() end)
   UI.btnRoute:SetPoint("BOTTOMRIGHT", -12, 12)
 
   UI.list.onEnter = function(row, item) if UI.tooltipFn then UI.tooltipFn(row, item) end end
@@ -1326,9 +1337,10 @@ end
 ---------------------------------------------------------------------------
 local WRIT_COLS = {
   { title = "Requested item", w = 196, icon = true, sort = "name" },
-  { title = "Prof", w = 42, sort = "prof" },
-  { title = "Qty", w = 32, j = "CENTER" },
-  { title = "Tier", w = 50, sort = "tier" },
+  { title = "", w = 20, j = "CENTER" },
+  { title = "Prof", w = 34, sort = "prof" },
+  { title = "Qty", w = 26, j = "CENTER" },
+  { title = "Tier", w = 44, sort = "tier" },
   { title = "Rep", w = 36, j = "RIGHT" },
   { title = "Writ", w = 76, j = "RIGHT", dim = true },
   { title = "Item", w = 82, j = "RIGHT", dim = true },
@@ -1344,6 +1356,8 @@ local function SrcTag(src)
   return ""
 end
 
+WM.LEGEND = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t ready   |TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t need item   |TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t skipped   |TInterface\\MoneyFrame\\UI-GoldIcon:10|t to buy   ~ sealed   c crafted   * partial"
+
 local function WritCells(e)
   local w = e.w
   local name = ItemName(w.i) or ("item " .. w.i)
@@ -1352,7 +1366,15 @@ local function WritCells(e)
   local cname, map = Customer(w)
   zone = map and (ZoneName(map) .. col("grey", " " .. SEP .. " " .. cname)) or (w.zh and (ZoneName(w.zh) .. col("grey", " " .. SEP .. " see marker")))
     or col("grey", e.owned and "learned on turn-in" or "unknown")
-  if RouteSkipped(w.q) then zone = col("orange", "skipped ") .. zone end
+  -- status: ready to deliver / writ but no item / skipped in route / planned but still to buy
+  local status = ""
+  if not e.done then
+    if e.owned then
+      if RouteSkipped(w.q) then status = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:13|t"
+      elseif (WM.owned[w.i] or 0) >= (w.n or 1) then status = "|TInterface\\RaidFrame\\ReadyCheck-Ready:13|t"
+      else status = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:13|t" end
+    elseif WM.Plan()[w.q] then status = "|TInterface\\MoneyFrame\\UI-GoldIcon:11|t" end
+  end
   local eff
   if e.eff == huge then eff = col("green", "free")
   elseif e.eff then
@@ -1368,6 +1390,7 @@ local function WritCells(e)
   else eff = col("grey", "—") end
   return {
     (WM.Plan()[w.q] and col("gold", "> ") or "") .. col(nameCol, name) .. (e.done and col("grey", " (done)") or ""),
+    status,
     col("grey", w.p),
     (w.n or 1) > 1 and col("white", w.n) or "",
     col(TIER_COL[w.t], ShortTier(w.t)),
@@ -1413,7 +1436,11 @@ local function WritTooltip(row, e)
   end
   if e.done then GameTooltip:AddLine(col("grey", "Already turned in today.")) end
   if WM.Plan()[w.q] then GameTooltip:AddLine(col("gold", "On today's list")) end
-  if RouteSkipped(w.q) then GameTooltip:AddLine(col("orange", "Left out of the route until the daily reset.")) end
+  if e.owned and not e.done then
+    if RouteSkipped(w.q) then GameTooltip:AddLine(col("orange", "Left out of the route until the daily reset."))
+    elseif (WM.owned[w.i] or 0) >= (w.n or 1) then GameTooltip:AddLine(col("green", "Ready to deliver: writ and item are in your bags."))
+    else GameTooltip:AddLine(col("orange", "Writ in your bags, but not the item yet.")) end
+  end
   GameTooltip:AddLine(col("grey", "Click: select " .. SEP .. " Ctrl-click: select several " .. SEP .. " Shift-click: add/remove from today " .. SEP .. " Alt-click: skip in route " .. SEP .. " Right-click: waypoint"), 1, 1, 1, true)
   GameTooltip:Show()
 end
@@ -1435,7 +1462,7 @@ local function SelectWrit(e)
     end
   end
   UI.detail2:SetText(#nearby > 0 and ("Also in this zone from your bags: " .. table.concat(nearby, ", "))
-    or "~ sealed-writ estimate   c crafted   * partial price   Rep/gold: green = best")
+    or WM.LEGEND)
   UI.wayTarget = map and { map, x, y, cname } or nil
   UI.btnPlan.text:SetText(WM.Plan()[w.q] and "Drop" or "Do today")
   UI.btnWay:SetEnabled(map ~= nil)
@@ -1553,9 +1580,9 @@ local function ShowWrits()
     local age = WritPriceAge()
     if age and age >= 1 then
       UI.detail2:SetText(col("orange", age == 1 and "Prices are from yesterday." or fmt("Prices are %d days old.", age)) ..
-        " At the AH, press Scan all or use Auctionator's Full Scan to refresh them.")
+        " Press Scan all at the AH to refresh.")
     else
-      UI.detail2:SetText("~ sealed-writ estimate   c crafted   * partial price   Rep/gold: green = best")
+      UI.detail2:SetText(WM.LEGEND)
     end
     UI.btnWay:SetEnabled(false)
   end
@@ -1946,17 +1973,151 @@ local function ShowInfo()
 end
 
 ---------------------------------------------------------------------------
+-- Route view (the Route button shows the delivery route in the list area)
+---------------------------------------------------------------------------
+local ROUTE_COLS = {
+  { title = "#", w = 30, j = "CENTER" },
+  { title = "Stop", w = 190, icon = true },
+  { title = "Zone", w = 150 },
+  { title = "Where", w = 80 },
+  { title = "Deliver", w = 384 },
+}
+local TEX_READY = "|TInterface\\RaidFrame\\ReadyCheck-Ready:13|t"
+local TEX_WAIT = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:13|t"
+local TEX_NO = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:13|t"
+
+local function RouteItems(items, c)
+  local names = {}
+  for _, w in ipairs(items) do names[#names + 1] = col(c, ItemName(w.i) or ("item " .. w.i)) end
+  return table.concat(names, ", ")
+end
+
+local function ShowRoute()
+  ClearFilters()
+  local R = WM:BuildRoute()
+  WM.routeActive = R.deliveries > 0
+  local rows = {}
+  local function add(r) r.key = #rows + 1; rows[#rows + 1] = r end
+  -- delivered today, grouped per customer
+  local done, doneOrder = {}, {}
+  for q, d in pairs(WM.delivered or {}) do
+    if IsDoneToday(q) or q == WM.lastJustDone then
+      local k = d.name .. tostring(d.map)
+      if not done[k] then done[k] = { d = d, items = {} }; doneOrder[#doneOrder + 1] = k end
+      table.insert(done[k].items, WM.byQuest[q])
+    end
+  end
+  for _, k in ipairs(doneOrder) do
+    local g = done[k]
+    add({ kind = "done", map = g.d.map, x = g.d.x, y = g.d.y, name = g.d.name, cells = { TEX_READY, col("grey", g.d.name),
+      col("grey", ZoneName(g.d.map) or ""), "", col("grey", "delivered: " .. RouteItems(g.items, "grey")), dim = true } })
+  end
+  local n, firstStop = 0, true
+  for _, st in ipairs(R.ordered) do
+    if st.dock then
+      add({ kind = "dock", map = st.map, x = st.x, y = st.y, name = st.name, cells = { col("orange", ">"),
+        col("orange", "Take the " .. st.kind:lower() .. " to " .. st.to), col("gold", ZoneName(st.map) or "?"),
+        col("white", fmt("%.1f, %.1f", st.x, st.y)), col("grey", "board at " .. st.from), planned = firstStop } })
+    else
+      n = n + 1
+      local icon = st.items[1] and ItemIcon(st.items[1].i)
+      add({ kind = "stop", map = st.map, x = st.x, y = st.y, name = st.name, items = st.items, cells = { col(firstStop and "gold" or "white", n),
+        col("white", st.name), col("gold", ZoneName(st.map) or "?"), col("white", fmt("%.1f, %.1f", st.x, st.y)),
+        RouteItems(st.items, "green"), icon = icon, planned = firstStop } })
+    end
+    firstStop = false
+  end
+  for _, w in ipairs(R.unknown) do
+    add({ kind = "writ", w = w, cells = { col("orange", "?"), col("orange", "customer not known yet"), "", "",
+      col("white", ItemName(w.i) or w.i) .. col("grey", "  saved when you turn it in"), icon = ItemIcon(w.i) } })
+  end
+  for _, w in ipairs(R.needItem) do
+    add({ kind = "writ", w = w, cells = { TEX_WAIT, col("grey", (Customer(w)) or "?"), col("grey", ZoneName(select(2, Customer(w))) or ""), "",
+      col("red", ItemName(w.i) or w.i) .. col("grey", "  item not in your bags, not routed"), icon = ItemIcon(w.i), dim = true } })
+  end
+  for _, w in ipairs(R.skipped) do
+    add({ kind = "writ", w = w, cells = { TEX_NO, col("grey", (Customer(w)) or "?"), col("grey", ZoneName(select(2, Customer(w))) or ""), "",
+      col("orange", ItemName(w.i) or w.i) .. col("grey", "  skipped until the daily reset (Alt-click to bring back)"), icon = ItemIcon(w.i), dim = true } })
+  end
+  if #rows == 0 then
+    add({ kind = "info", cells = { "", col("grey", "No Craftsman's Writs in your bags."), "", "", col("grey", "Buy writs at the AH, then press Route again.") } })
+  end
+
+  UI.list:SetColumns(ROUTE_COLS)
+  UI.list.cellFn = function(r) return r.cells end
+  UI.tooltipFn = function(row, r)
+    RowTipOwner(row)
+    if r.kind == "stop" then
+      GameTooltip:AddLine(r.name, 1, 0.82, 0)
+      for _, w in ipairs(r.items) do GameTooltip:AddLine((ItemName(w.i) or w.i) .. ((w.n or 1) > 1 and (" x" .. w.n) or ""), 1, 1, 1) end
+      GameTooltip:AddLine(col("grey", "Click: waypoint  " .. SEP .. "  Alt-click: skip in route"), 1, 1, 1, true)
+    elseif r.kind == "dock" then
+      GameTooltip:AddLine(r.name, 1, 0.82, 0)
+      GameTooltip:AddLine("The route continues by itself when you arrive.", 1, 1, 1, true)
+      GameTooltip:AddLine(col("grey", "Click: waypoint"), 1, 1, 1)
+    elseif r.kind == "writ" then
+      GameTooltip:AddLine(ItemName(r.w.i) or r.w.i, 1, 0.82, 0)
+      GameTooltip:AddLine(col("grey", "Alt-click: skip in route or bring back"), 1, 1, 1)
+    elseif r.kind == "done" then
+      GameTooltip:AddLine(r.name, 1, 0.82, 0); GameTooltip:AddLine("Delivered today.", 1, 1, 1)
+    else return end
+    GameTooltip:Show()
+  end
+  UI.clickFn = function(r, btn)
+    if IsAltKeyDown and IsAltKeyDown() then
+      local list = r.items or (r.w and { r.w })
+      if list then
+        for _, w in ipairs(list) do
+          local on = WM.ToggleRouteSkip(w.q)
+          Print(fmt("%s %s", col("white", ItemName(w.i) or w.i), on and "is left out of the route until the daily reset." or "is back in the route."))
+        end
+        ShowRoute()
+      end
+      return
+    end
+    UI.list.selected = r.key
+    if r.map and r.x then
+      UI.wayTarget = { r.map, r.x, r.y, r.name }
+      WM:Waypoint(r.map, r.x, r.y, r.name)
+    end
+    UI.list:Render()
+  end
+  UI.list:SetData(rows)
+  local first = R.ordered[1]
+  if first then
+    UI.detail1:SetText(fmt("%s %d stops. Next: %s, %s", col("gold", "Route:"), R.deliveries, col("white", first.name), col("gold", ZoneName(first.map) or "?")))
+    UI.wayTarget = { first.map, first.x, first.y, first.name }
+    WM.routeCrossing = first.dock and first.toCont or nil
+  else
+    UI.detail1:SetText(col("gold", "Route: ") .. col("grey", "nothing ready to deliver."))
+    UI.wayTarget = nil
+  end
+  UI.detail2:SetText("Click a stop for a waypoint. Alt-click to skip a writ. The next stop is set after each turn-in.")
+  UI.btnWay:SetEnabled(UI.wayTarget ~= nil); UI.btnWay:Show(); UI.btnRoute:Show()
+  UI.btnShop:Hide(); UI.btnList:Hide(); UI.btnPlan:Hide(); UI.btnDropAll:Hide()
+end
+
+-- Route button in the window: show the route (and point at the first stop), or go back to the writs.
+function WM:RouteButton()
+  if UI.tab == 5 then WM:ShowTab(1) return end
+  WM:ShowTab(5)
+  local t = UI.wayTarget
+  if t then WM:Waypoint(t[1], t[2], t[3], t[4]) end
+end
+
+---------------------------------------------------------------------------
 -- Tab switching / refresh
 ---------------------------------------------------------------------------
-local TAB_FN = { ShowWrits, ShowCrates, ShowVendors, ShowInfo }
+local TAB_FN = { ShowWrits, ShowCrates, ShowVendors, ShowInfo, ShowRoute }
 function WM:ShowTab(i)
   if not UI.frame then return end
   UI.tab = i
   UI.list.offset, UI.list.selected, UI.selected, UI.list.multi = 0, nil, nil, false
-  for j, b in ipairs(UI.tabs) do b:SetActive(j == i) end
+  for j, b in ipairs(UI.tabs) do b:SetActive(j == i or (i == 5 and j == 1)) end
+  if UI.btnRoute then UI.btnRoute.text:SetText(i == 5 and "Writs" or "Route") end
   if UI.searchBox then
     WM.search = nil; UI.searchBox:SetText(""); UI.searchBox:ClearFocus()
-    UI.searchBox:SetShown(i ~= 4)
+    UI.searchBox:SetShown(i ~= 4 and i ~= 5)
     UI.searchBox.hint:SetText(({ "Search item, customer, zone", "Search crate or material", "Search item" })[i] or "Search")
   end
   TAB_FN[i]()
@@ -2058,6 +2219,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if WM.byQuest[arg1] then
       WM:QueueRefresh()
       -- keep an active route going: wait for the bag update, then point at the next stop
+      local w = WM.byQuest[arg1]
+      local cname, cmap, cx, cy = Customer(w)
+      WM.delivered = WM.delivered or {}
+      WM.delivered[arg1] = { name = cname or "?", map = cmap, x = cx, y = cy }
+      WM.lastJustDone = arg1
       if WM.routeActive then local q = arg1; C_Timer.After(1, function() WM:Route(true, q) end) end
     end
   elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then

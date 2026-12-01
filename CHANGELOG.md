@@ -2,9 +2,11 @@
 
 ## v1.0.13 (2026-12-01)
 
+- The **Route** button now shows the route inside the window: stops in order with the next one highlighted, boat and zeppelin legs as their own rows, stops you've delivered ticked off at the top, and writs that are skipped or missing their item at the bottom. Click a stop for a waypoint; press Writs to go back. `/writ route` still prints it in chat.
+- Status icons on the Writs tab: a green tick when the writ and its item are in your bags, a yellow question mark when the item is still missing, a red cross when the writ is skipped in the route, and a coin for writs on today's list you still need to buy. The legend is in the footer.
 - The delivery route now keeps going on its own: after you turn in a writ, it sets a waypoint to the next stop and prints one line with how many stops are left.
 - Writs whose requested item isn't in your bags are left out of the route and listed at the bottom, so a writ you couldn't buy for no longer blocks it.
-- Alt-click a writ in the list to skip it in the route until the daily reset. Skipped writs show "skipped" in the list; Alt-click again to bring one back.
+- Alt-click a writ in the list to skip it in the route until the daily reset. Skipped writs get a red cross in the list; Alt-click again to bring one back.
 - Smarter route order: after picking the nearest stop each time, it untangles the route by reversing any stretch that makes the whole trip shorter, so you no longer fly back for one stranded stop.
 - The route knows the boat and zeppelin between continents: it finishes the continent you're on, sends you to the dock that makes the whole trip shortest, then starts on the other side with the nearest stop. When you arrive, the next stop is set automatically. It knows every Forever route between the continents: the Ratchet and Booty Bay boat and the new Steamwheedle Port to Powderfuse Port ferry for everyone; for the Alliance, the new Stormwind Harbor to Auberdine ship, Menethil to Theramore, and the one-way Menethil, Southshore, Auberdine loop; for the Horde, the Orgrimmar zeppelins to Undercity and Grom'gol.
 
