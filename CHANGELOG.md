@@ -1,5 +1,9 @@
 # Inri's WritMaster
 
+## v1.0.14 (unreleased)
+
+- Info tab: explains the Route button, automatic next stops and Alt-click skipping.
+
 ## v1.0.13 (2026-12-01)
 
 - The **Route** button now shows the route inside the window: stops in order with the next one highlighted, boat and zeppelin legs as their own rows, stops you've delivered ticked off at the top, and writs that are skipped or missing their item at the bottom. Click a stop for a waypoint; press Writs to go back. `/writ route` still prints it in chat.
