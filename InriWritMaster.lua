@@ -727,30 +727,36 @@ end
 
 -- Read customer positions from quest map markers for writs that are in the quest log.
 local ZONE_MAPS = {}
-for m = 1411, 1458 do ZONE_MAPS[#ZONE_MAPS + 1] = m end
+-- zone and city maps only: the continent maps (1414 Kalimdor, 1415 Eastern Kingdoms) give continent coordinates
+for m = 1411, 1458 do if m ~= 1414 and m ~= 1415 then ZONE_MAPS[#ZONE_MAPS + 1] = m end end
 ZONE_MAPS[#ZONE_MAPS + 1] = 2548   -- Riverglades
 ZONE_MAPS[#ZONE_MAPS + 1] = 2482   -- Mount Hyjal
 local function LearnFromQuestLog()
   if not (C_QuestLog and C_QuestLog.GetQuestsOnMap and C_QuestLog.GetLogIndexForQuestID) then return 0 end
   local want, any = {}, false
   for q, w in pairs(WM.byQuest) do
-    if not WM.db.learned[q] and C_QuestLog.GetLogIndexForQuestID(q) then want[q] = w; any = true end
+    if not w.c and not WM.db.learned[q] and C_QuestLog.GetLogIndexForQuestID(q) then want[q] = w; any = true end
   end
   if not any then return 0 end
-  local n = 0
+  -- a quest can show up on several maps (neighbouring zones report it near their edge):
+  -- keep the hit closest to the middle of its map, which is the zone the customer is really in
+  local best = {}
   for _, map in ipairs(ZONE_MAPS) do
     local ok, quests = pcall(C_QuestLog.GetQuestsOnMap, map)
     if ok and type(quests) == "table" then
       for _, info in ipairs(quests) do
-        local w = want[info.questID]
-        if w and info.x and info.y then
-          local known = w.c and w.c[1]
-          WM.db.learned[info.questID] = { known or "Quest marker", map, floor(info.x * 1000 + 0.5) / 10, floor(info.y * 1000 + 0.5) / 10, marker = not known }
-          want[info.questID] = nil
-          n = n + 1
+        if want[info.questID] and info.x and info.y and info.x > 0 and info.x < 1 and info.y > 0 and info.y < 1 then
+          local d = (info.x - 0.5) ^ 2 + (info.y - 0.5) ^ 2
+          local b = best[info.questID]
+          if not b or d < b.d then best[info.questID] = { d = d, map = map, x = info.x, y = info.y } end
         end
       end
     end
+  end
+  local n = 0
+  for q, b in pairs(best) do
+    WM.db.learned[q] = { "Quest marker", b.map, floor(b.x * 1000 + 0.5) / 10, floor(b.y * 1000 + 0.5) / 10, marker = true }
+    n = n + 1
   end
   if n > 0 then Print(fmt("Mapped %d writ customer(s) from your quest log.", n)) end
   return n
@@ -1356,7 +1362,7 @@ local function SrcTag(src)
   return ""
 end
 
-WM.LEGEND = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t ready   |TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t need item   |TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t skipped   |TInterface\\MoneyFrame\\UI-GoldIcon:10|t to buy   ~ sealed   c crafted   * partial"
+WM.LEGEND = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t ready  |TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t no item  |TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t skipped  |TInterface\\MoneyFrame\\UI-GoldIcon:10|t buy  ~ sealed  c crafted  * partial"
 
 local function WritCells(e)
   local w = e.w
@@ -2177,6 +2183,13 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     WM.db, WM.cdb = InriWritMasterDB, InriWritMasterCharDB
     -- settings from older versions that no longer exist
     for _, k in ipairs({ "ownedWritFree", "crateUseBags", "crateBags" }) do WM.db.settings[k] = nil end
+    -- v1.0.13: quest-log scans used to read the continent maps too and saved continent coordinates
+    -- over built-in customers; drop those so the built-in or turn-in locations are used again
+    for q, l in pairs(WM.db.learned or {}) do
+      if type(l) == "table" and (l.marker == false or l[2] == 1414 or l[2] == 1415 or (l.marker and WM.byQuest[q] and WM.byQuest[q].c)) then
+        WM.db.learned[q] = nil
+      end
+    end
   elseif event == "PLAYER_LOGIN" then
     -- say hello once, not on every login
     if not WM.db.welcomed then

@@ -4,6 +4,8 @@
 
 - The **Route** button now shows the route inside the window: stops in order with the next one highlighted, boat and zeppelin legs as their own rows, stops you've delivered ticked off at the top, and writs that are skipped or missing their item at the bottom. Click a stop for a waypoint; press Writs to go back. `/writ route` still prints it in chat.
 - Status icons on the Writs tab: a green tick when the writ and its item are in your bags, a yellow question mark when the item is still missing, a red cross when the writ is skipped in the route, and a coin for writs on today's list you still need to buy. The legend is in the footer.
+- Fixed customer locations that could switch to "Eastern Kingdoms" or a neighbouring zone with the wrong coordinates after you picked up a writ. The quest-log scan read the continent maps too; it now only reads zone maps, never overrides a built-in customer, and keeps the zone the quest marker is really in. Wrong locations saved by earlier versions are removed automatically.
+- The footer legend fits on one line again.
 - The delivery route now keeps going on its own: after you turn in a writ, it sets a waypoint to the next stop and prints one line with how many stops are left.
 - Writs whose requested item isn't in your bags are left out of the route and listed at the bottom, so a writ you couldn't buy for no longer blocks it.
 - Alt-click a writ in the list to skip it in the route until the daily reset. Skipped writs get a red cross in the list; Alt-click again to bring one back.
