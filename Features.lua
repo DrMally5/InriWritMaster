@@ -129,7 +129,8 @@ local function HookTooltips()
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
       if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
       local id = data and data.id
-      if not id and tt.GetItem then local _, link = tt:GetItem(); id = link and tonumber(link:match("item:(%d+)")) end
+      if id ~= nil and WM.Secret and WM.Secret(id) then return end
+      if not id and tt.GetItem then local _, link = tt:GetItem(); if link and WM.Secret and WM.Secret(link) then return end; id = link and tonumber(link:match("item:(%d+)")) end
       if id then pcall(AddWritLines, tt, id) end
     end)
   else
@@ -288,7 +289,7 @@ local autoOpened = false
 local function IsOpen() return H.UI.frame and H.UI.frame:IsShown() end
 
 local function CampNPC(name)
-  if not name then return nil end
+  if not name or (WM.Secret and WM.Secret(name)) then return nil end
   for i, v in ipairs(WM.VENDORS) do
     if v.ally[1] == name or v.horde[1] == name then return "vendor", i end
   end
@@ -324,7 +325,7 @@ ev:SetScript("OnEvent", function(_, event)
     if st.autoAH and not IsOpen() then WM:Open(1); autoOpened = true end
   elseif event == "MERCHANT_SHOW" or event == "GOSSIP_SHOW" or event == "QUEST_GREETING" then
     if st.autoCamp and not IsOpen() then
-      local kind, idx = CampNPC(UnitName("npc"))
+      local kind, idx = CampNPC(WM.SafeUnitName and WM.SafeUnitName("npc") or nil)
       if kind == "vendor" then st.vendorProf = idx; WM:Open(3); autoOpened = true
       elseif kind == "intake" then WM:Open(2); autoOpened = true end
     end

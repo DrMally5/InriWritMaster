@@ -1,7 +1,8 @@
 # Inri's WritMaster
 
-## v1.0.14 (unreleased)
+## v1.0.14 (2026-12-03)
 
+- Fixed a Lua error when talking to an NPC where the game hides the NPC's name from addons ("attempt to compare local 'name' (a secret string value...)"). WritMaster now treats a hidden name as unknown, so auto-open at camp vendors, customer learning and item tooltips simply skip it. Thanks to Refaim for the report.
 - Info tab: explains the Route button, automatic next stops and Alt-click skipping.
 
 ## v1.0.13 (2026-12-01)

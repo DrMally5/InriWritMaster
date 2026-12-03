@@ -708,10 +708,21 @@ end
 ---------------------------------------------------------------------------
 -- Learning: customers, recipes, vendor costs
 ---------------------------------------------------------------------------
+-- Values the game marks as "secret" (Forever restricts some unit info, e.g. in instances or combat)
+-- cannot be compared or used as keys by addons; treat them as unknown.
+local function Secret(v) return v ~= nil and issecretvalue ~= nil and issecretvalue(v) == true end
+WM.Secret = Secret
+local function SafeUnitName(unit)
+  local ok, n = pcall(UnitName, unit)
+  if not ok or n == nil or Secret(n) then return nil end
+  return n
+end
+WM.SafeUnitName = SafeUnitName
+
 local function LearnCustomer()
   local q = GetQuestID and GetQuestID()
-  if not q or not WM.byQuest[q] then return end
-  local name = UnitName("questnpc") or UnitName("npc") or UnitName("target")
+  if not q or Secret(q) or not WM.byQuest[q] then return end
+  local name = SafeUnitName("questnpc") or SafeUnitName("npc") or SafeUnitName("target")
   local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
   if not (name and map) then return end
   local p = C_Map.GetPlayerMapPosition(map, "player")
