@@ -1,5 +1,10 @@
 # Inri's WritMaster
 
+## v1.0.15 (2026-12-03)
+
+- Item tooltips from older tooltip hooks also skip values the game hides from addons (same fix as v1.0.14, for the one path it missed).
+- Safer game-data scans: if reading the quest log, a recipe list, a vendor's prices or a quest customer ever fails, WritMaster prints one short note and carries on instead of showing a Lua error.
+
 ## v1.0.14 (2026-12-03)
 
 - Fixed a Lua error when talking to an NPC where the game hides the NPC's name from addons ("attempt to compare local 'name' (a secret string value...)"). WritMaster now treats a hidden name as unknown, so auto-open at camp vendors, customer learning and item tooltips simply skip it. Thanks to Refaim for the report.

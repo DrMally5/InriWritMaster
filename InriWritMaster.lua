@@ -719,6 +719,18 @@ local function SafeUnitName(unit)
 end
 WM.SafeUnitName = SafeUnitName
 
+-- Runs a function that reads game data; a failure prints one short note per function instead of a Lua error popup.
+local reported = {}
+local function Guard(label, f, ...)
+  local ok, a, b = pcall(f, ...)
+  if ok then return a, b end
+  if not reported[label] then
+    reported[label] = true
+    Print(col("orange", label .. " skipped after an error: ") .. tostring(a) .. col("grey", "  (please report it on CurseForge or GitHub)"))
+  end
+end
+WM.Guard = Guard
+
 local function LearnCustomer()
   local q = GetQuestID and GetQuestID()
   if not q or Secret(q) or not WM.byQuest[q] then return end
@@ -2230,11 +2242,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
   elseif event == "BAG_UPDATE_DELAYED" then
     ScanBags(); WM:QueueRefresh()
   elseif event == "QUEST_COMPLETE" then
-    LearnCustomer()
+    Guard("Customer learning", LearnCustomer)
   elseif event == "QUEST_ACCEPTED" or event == "QUEST_LOG_UPDATE" then
     if not WM.qlPending then
       WM.qlPending = true
-      C_Timer.After(1, function() WM.qlPending = false; if LearnFromQuestLog() > 0 then WM:QueueRefresh() end end)
+      C_Timer.After(1, function() WM.qlPending = false; if (Guard("Quest log scan", LearnFromQuestLog) or 0) > 0 then WM:QueueRefresh() end end)
     end
   elseif event == "ZONE_CHANGED_NEW_AREA" then
     -- crossed to the other continent on a boat or zeppelin: point at the first stop there
@@ -2257,7 +2269,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     C_Timer.After(0.5, function()
       local before = 0
       for _ in pairs(WM.cdb.known) do before = before + 1 end
-      local n = ScanTradeSkill()
+      local n = Guard("Recipe scan", ScanTradeSkill)
       local after = 0
       for _ in pairs(WM.cdb.known) do after = after + 1 end
       -- only mention it when something new was learned, not on every profession window open
@@ -2266,7 +2278,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     end)
   elseif event == "MERCHANT_SHOW" then
     -- item data can arrive late on the first visit, so scan again a moment later
-    C_Timer.After(0.3, ScanMerchant); C_Timer.After(2, ScanMerchant)
+    local function scan() Guard("Vendor price scan", ScanMerchant) end
+    C_Timer.After(0.3, scan); C_Timer.After(2, scan)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     wipe(priceCache); WM:QueueRefresh()
   else

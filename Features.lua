@@ -138,6 +138,7 @@ local function HookTooltips()
       if tt and tt.HookScript then
         pcall(tt.HookScript, tt, "OnTooltipSetItem", function(self)
           local _, link = self:GetItem()
+          if link and WM.Secret and WM.Secret(link) then return end
           local id = link and tonumber(link:match("item:(%d+)"))
           if id then pcall(AddWritLines, self, id) end
         end)
