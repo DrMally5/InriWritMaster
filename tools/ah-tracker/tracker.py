@@ -15,6 +15,7 @@ import datetime as dt
 import email.utils
 import gzip
 import json
+import re
 import os
 import sqlite3
 import sys
@@ -29,7 +30,8 @@ CONFIG_PATH = os.path.join(HERE, "config.ini")
 
 # Shortest time a listing with this time_left can still have on it.
 # A listing that vanishes before that time is up was bought or cancelled, not expired.
-VERSION = "4"
+VERSION = "4.1"
+NEAR = []  # best "almost flips" from the last ranking, shown so you can judge the filters
 TL_MIN = {"SHORT": 0, "MEDIUM": 30 * 60, "LONG": 2 * 3600, "VERY_LONG": 8 * 3600}  # Forever: 2h/8h/24h posts
 MAX_GAP = 2 * 3600 + 15 * 60    # only learn sales from snapshots at most ~2h apart
 KEEP_DAYS = 14
@@ -371,6 +373,7 @@ def rank_flips(con, cfg, listings, now_ts):
         by_key.setdefault(key, []).append((unit, qty, com))
 
     flips = []
+    NEAR.clear()
     for key, ev in sales.items():
         need = min_events if key.isdigit() else max(min_events, 5)  # suffix gear: rarer, noisier
         if len(ev) < need or key not in by_key:
@@ -390,6 +393,7 @@ def rank_flips(con, cfg, listings, now_ts):
         # Buy the cheapest listings one by one. After buying the first k, you have to sell
         # just under the next listing left (or at the normal sale price, whichever is lower).
         best = None
+        near = None
         bought_q = cost = 0
         for i, (unit, qty, com) in enumerate(offers):
             if unit > ceiling:
@@ -406,11 +410,17 @@ def rank_flips(con, cfg, listings, now_ts):
             nxt = unit if partial else (offers[i + 1][0] if i + 1 < len(offers) else None)
             sell = sale_price if nxt is None else min(sale_price, nxt - 1)
             profit = sell * (1 - AH_CUT) * bought_q - cost
+            if profit > 0 and (near is None or profit > near["profit"]):
+                near = dict(qty=bought_q, cost=cost, max_unit=unit, sell=int(sell), profit=profit)
             if profit >= cost * min_margin and (best is None or profit > best["profit"]):
                 best = dict(qty=bought_q, cost=cost, max_unit=unit, sell=int(sell), profit=profit)
             if partial:
                 break
         if not best or best["profit"] < min_profit or best["max_unit"] > max_buy:
+            if near and near["max_unit"] <= max_buy:
+                near.update(key=key, item_id=int(re.match(r"\d+", key).group()), per_day=per_day,
+                            margin=near["profit"] / near["cost"], variant=not key.isdigit())
+                NEAR.append(near)
             continue
         best.update(cheapest=offers[0][0], key=key, item_id=int(key.split("b")[0].split("m")[0].split("r")[0].split("p")[0]),
                     sale_price=int(sale_price), per_day=per_day, events=len(ev),
@@ -418,6 +428,8 @@ def rank_flips(con, cfg, listings, now_ts):
                     variant=not key.isdigit())
         flips.append(best)
     flips.sort(key=lambda f: f["profit"], reverse=True)
+    NEAR.sort(key=lambda f: f["profit"], reverse=True)
+    del NEAR[10:]
     return flips[: int(cfg["top_n"])], days
 
 
@@ -471,7 +483,14 @@ def write_outputs(con, cfg, flips, days, snap_ts):
         lines.append("No flips that pass your filters right now.")
     lines += ["", "Buy = how many to buy. 'up to' = most to pay per item. '*' = specific variant (suffix/bonus):",
               "check the exact item before buying. In game: /ahflips makes the Auctionator shopping list.",
-              "", "Recent snapshots (time, listings, sold items learned):"]
+              "", "Close calls (profitable but under your min profit / margin):"]
+    for f in NEAR:
+        nm = name_of(con, f["item_id"]) + (" *" if f["variant"] else "")
+        lines.append(f"    {nm[:34]:<34} {f['qty']:>5} {gold(f['max_unit']):>10} {gold(f['sell']):>10} "
+                     f"{gold(f['profit']):>10} {f['margin'] * 100:>5.1f}%")
+    if not NEAR:
+        lines.append("    none")
+    lines += ["", "Recent snapshots (time, listings, sold items learned):"]
     for ts, gap, n, learned in con.execute("SELECT ts,gap,listings,learned FROM snaps ORDER BY ts DESC LIMIT 6"):
         note = "first" if gap is None else ("gap too long, not used" if gap > MAX_GAP else f"{learned}")
         lines.append(f"  {dt.datetime.fromtimestamp(ts):%m-%d %H:%M}  {n:>7}  {note}")
@@ -545,7 +564,7 @@ def report(cfg, con, api):
     snap_ts = con.execute("SELECT max(ts) FROM snaps").fetchone()[0]
     flips, days = rank_flips(con, cfg, listings, snap_ts)
     if api is not None:
-        fill_names(con, api, sorted({f["item_id"] for f in flips}))
+        fill_names(con, api, sorted({f["item_id"] for f in flips + NEAR}))
     print(write_outputs(con, cfg, flips, days, snap_ts))
 
 
