@@ -30,7 +30,7 @@ CONFIG_PATH = os.path.join(HERE, "config.ini")
 
 # Shortest time a listing with this time_left can still have on it.
 # A listing that vanishes before that time is up was bought or cancelled, not expired.
-VERSION = "4.1"
+VERSION = "4.2"
 NEAR = []  # best "almost flips" from the last ranking, shown so you can judge the filters
 TL_MIN = {"SHORT": 0, "MEDIUM": 30 * 60, "LONG": 2 * 3600, "VERY_LONG": 8 * 3600}  # Forever: 2h/8h/24h posts
 MAX_GAP = 2 * 3600 + 15 * 60    # only learn sales from snapshots at most ~2h apart
@@ -503,6 +503,16 @@ def write_outputs(con, cfg, flips, days, snap_ts):
             fh.write(f"{f['item_id']},\"{name_of(con, f['item_id'])}\",{f['key']},{f['qty']},{f['max_unit']},"
                      f"{f['sell']},{int(f['profit'])},{f['per_day']:.2f},{f['events']},{f['sale_price']},{f.get('cheapest', 0)}\n")
 
+    best = flips[0] if flips else None
+    status = {"updated": int(snap_ts), "flips": len(flips), "hours": round(hours, 1),
+              "best_name": name_of(con, best["item_id"]) if best else "",
+              "best_profit": int(best["profit"]) if best else 0,
+              "total_profit": int(sum(f["profit"] for f in flips))}
+    tmp = os.path.join(out_dir, "status.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(status, fh)
+    os.replace(tmp, os.path.join(out_dir, "status.json"))
+
     path = cfg["addon_data_path"]
     if not os.path.isabs(path):
         path = os.path.normpath(os.path.join(HERE, path.replace("\\", os.sep)))
@@ -614,7 +624,7 @@ def main():
         report(cfg, con, api)
         return
     if cmd == "loop":
-        print("Tracking. Leave this window open (minimise it). Ctrl+C to stop.")
+        print("Tracking (checks every 2 minutes). Leave this window open (minimise it). Ctrl+C to stop.")
         try:
             report(cfg, con, api)  # refresh the list right away with the current rules
         except Exception as e:
@@ -625,7 +635,7 @@ def main():
                     report(cfg, con, api)
             except Exception as e:  # keep going through network hiccups
                 print(f"{dt.datetime.now():%H:%M} error: {e}")
-            time.sleep(600)
+            time.sleep(120)  # check often so a new snapshot is picked up within ~2 minutes
     pull(cfg, con, api)
     report(cfg, con, api)
 
