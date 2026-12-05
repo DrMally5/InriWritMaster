@@ -29,7 +29,7 @@ CONFIG_PATH = os.path.join(HERE, "config.ini")
 
 # Shortest time a listing with this time_left can still have on it.
 # A listing that vanishes before that time is up was bought or cancelled, not expired.
-VERSION = "3"
+VERSION = "4"
 TL_MIN = {"SHORT": 0, "MEDIUM": 30 * 60, "LONG": 2 * 3600, "VERY_LONG": 8 * 3600}  # Forever: 2h/8h/24h posts
 MAX_GAP = 2 * 3600 + 15 * 60    # only learn sales from snapshots at most ~2h apart
 KEEP_DAYS = 14
@@ -270,7 +270,7 @@ def ingest(con, ts, listings):
                 if TL_MIN.get(tl, 0) < gap:
                     continue  # could simply have expired
                 # buyers take the cheap end; an overpriced listing vanishing is almost always a cancel
-                if unit > prev_min[key] * 1.5:
+                if unit > prev_min[key] * 1.15:
                     continue
                 if com and key in untouched_min and unit > untouched_min[key]:
                     continue
@@ -300,6 +300,17 @@ def ingest(con, ts, listings):
 
 
 # ---------------------------------------------------------------- analysis
+
+def weighted_quantile(pairs, frac):
+    pairs = sorted(pairs)
+    total = sum(q for _, q in pairs)
+    acc = 0
+    for p, q in pairs:
+        acc += q
+        if acc >= total * frac:
+            return p
+    return pairs[-1][0] if pairs else None
+
 
 def weighted_median(pairs):
     pairs = sorted(pairs)
@@ -361,16 +372,18 @@ def rank_flips(con, cfg, listings, now_ts):
 
     flips = []
     for key, ev in sales.items():
-        if len(ev) < min_events or key not in by_key:
+        need = min_events if key.isdigit() else max(min_events, 5)  # suffix gear: rarer, noisier
+        if len(ev) < need or key not in by_key:
             continue
         recent = [(u, q) for ts, u, q in ev if ts >= since3]
         use = recent if len(recent) >= min_events else [(u, q) for _, u, q in ev]
-        sale_price = weighted_median(use)
+        # a price it reliably sells at: the lower part of recent sales, not the average
+        sale_price = weighted_quantile(use, 0.35)
         sold = sum(q for _, _, q in ev)
         per_day = sold / rate_days
         if per_day < min_per_day:
             continue
-        cap = max(1, int(per_day * hold_days))
+        cap = max(1, int(per_day * min(hold_days, 1.0)))  # never more than about a day of sales
         ceiling = sale_price * (1 - AH_CUT) * (1 - min_margin)
         offers = sorted(by_key[key])
 
@@ -399,7 +412,7 @@ def rank_flips(con, cfg, listings, now_ts):
                 break
         if not best or best["profit"] < min_profit or best["max_unit"] > max_buy:
             continue
-        best.update(key=key, item_id=int(key.split("b")[0].split("m")[0].split("r")[0].split("p")[0]),
+        best.update(cheapest=offers[0][0], key=key, item_id=int(key.split("b")[0].split("m")[0].split("r")[0].split("p")[0]),
                     sale_price=int(sale_price), per_day=per_day, events=len(ev),
                     margin=best["profit"] / best["cost"] if best["cost"] else 0,
                     variant=not key.isdigit())
@@ -466,10 +479,10 @@ def write_outputs(con, cfg, flips, days, snap_ts):
         fh.write("\n".join(lines) + "\n")
 
     with open(os.path.join(out_dir, "flips.csv"), "w", encoding="utf-8") as fh:
-        fh.write("item_id,name,variant_key,buy_qty,max_unit_copper,sell_copper,profit_copper,sold_per_day,sale_events\n")
+        fh.write("item_id,name,variant_key,buy_qty,max_unit_copper,sell_copper,profit_copper,sold_per_day,sale_events,sale_price_copper,cheapest_now_copper\n")
         for f in flips:
             fh.write(f"{f['item_id']},\"{name_of(con, f['item_id'])}\",{f['key']},{f['qty']},{f['max_unit']},"
-                     f"{f['sell']},{int(f['profit'])},{f['per_day']:.2f},{f['events']}\n")
+                     f"{f['sell']},{int(f['profit'])},{f['per_day']:.2f},{f['events']},{f['sale_price']},{f.get('cheapest', 0)}\n")
 
     path = cfg["addon_data_path"]
     if not os.path.isabs(path):
@@ -583,6 +596,10 @@ def main():
         return
     if cmd == "loop":
         print("Tracking. Leave this window open (minimise it). Ctrl+C to stop.")
+        try:
+            report(cfg, con, api)  # refresh the list right away with the current rules
+        except Exception as e:
+            print(f"{dt.datetime.now():%H:%M} error: {e}")
         while True:
             try:
                 if pull(cfg, con, api, verbose=True):
