@@ -30,7 +30,8 @@ CONFIG_PATH = os.path.join(HERE, "config.ini")
 
 # Shortest time a listing with this time_left can still have on it.
 # A listing that vanishes before that time is up was bought or cancelled, not expired.
-VERSION = "4.2"
+VERSION = "4.3"
+WATCH = []  # items worth checking live in game: they sell often at a known price
 NEAR = []  # best "almost flips" from the last ranking, shown so you can judge the filters
 TL_MIN = {"SHORT": 0, "MEDIUM": 30 * 60, "LONG": 2 * 3600, "VERY_LONG": 8 * 3600}  # Forever: 2h/8h/24h posts
 MAX_GAP = 2 * 3600 + 15 * 60    # only learn sales from snapshots at most ~2h apart
@@ -374,9 +375,10 @@ def rank_flips(con, cfg, listings, now_ts):
 
     flips = []
     NEAR.clear()
+    WATCH.clear()
     for key, ev in sales.items():
         need = min_events if key.isdigit() else max(min_events, 5)  # suffix gear: rarer, noisier
-        if len(ev) < need or key not in by_key:
+        if len(ev) < need:
             continue
         recent = [(u, q) for ts, u, q in ev if ts >= since3]
         use = recent if len(recent) >= min_events else [(u, q) for _, u, q in ev]
@@ -388,6 +390,12 @@ def rank_flips(con, cfg, listings, now_ts):
             continue
         cap = max(1, int(per_day * min(hold_days, 1.0)))  # never more than about a day of sales
         ceiling = sale_price * (1 - AH_CUT) * (1 - min_margin)
+        # live watchlist: plain items only (gear with suffixes can't be searched by item ID alone)
+        if key.isdigit() and ceiling <= max_buy and cap * sale_price * (1 - AH_CUT) * min_margin >= min_profit:
+            WATCH.append(dict(item_id=int(key), sell=int(sale_price), per_day=per_day, cap=cap,
+                              turnover=min(per_day, cap) * sale_price))
+        if key not in by_key:
+            continue
         offers = sorted(by_key[key])
 
         # Buy the cheapest listings one by one. After buying the first k, you have to sell
@@ -430,6 +438,8 @@ def rank_flips(con, cfg, listings, now_ts):
     flips.sort(key=lambda f: f["profit"], reverse=True)
     NEAR.sort(key=lambda f: f["profit"], reverse=True)
     del NEAR[10:]
+    WATCH.sort(key=lambda w: w["turnover"], reverse=True)
+    del WATCH[int(cfg.get("watch_n", 150)):]
     return flips[: int(cfg["top_n"])], days
 
 
@@ -522,9 +532,11 @@ def write_outputs(con, cfg, flips, days, snap_ts):
             rows.append("  {id=%d, qty=%d, maxUnit=%d, sell=%d, profit=%d, perDay=%.1f, variant=%s}"
                         % (f["item_id"], f["qty"], f["max_unit"], f["sell"], int(f["profit"]), f["per_day"],
                            "true" if f["variant"] else "false"))
+        watch = ["  {id=%d, sell=%d, perDay=%.1f, cap=%d}" % (w["item_id"], w["sell"], w["per_day"], w["cap"])
+                 for w in WATCH]
         body = ("-- Written by InriAHTracker. Do not edit; it is replaced every hour.\n"
                 f"InriAHData = {{\n updated = {int(snap_ts)},\n hours = {hours:.1f},\n flips = {{\n"
-                + ",\n".join(rows) + "\n }\n}\n")
+                + ",\n".join(rows) + "\n },\n watch = {\n" + ",\n".join(watch) + "\n }\n}\n")
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(body)
