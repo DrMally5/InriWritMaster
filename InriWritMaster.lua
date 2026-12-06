@@ -1627,18 +1627,20 @@ local function ShowWrits()
     for _, w in ipairs(WM.WRITS) do
       if (WM.owned[w.w] or 0) > 0 then own = own + 1; if IsDoneToday(w.q) then done = done + 1 end end
     end
-    local pn, prep, pcost, pdone = 0, 0, 0, 0
+    local pn, prep, pcost, pdone, pdoneRep = 0, 0, 0, 0, 0
     for q in pairs(WM.Plan()) do
       local w = WM.byQuest and WM.byQuest[q]
       if w then
         local e = EvalWrit(w)
         pn = pn + 1
-        if e.done then pdone = pdone + 1 else prep = prep + w.r; pcost = pcost + (e.total or 0) end
+        if e.done then pdone = pdone + 1; pdoneRep = pdoneRep + w.r else prep = prep + w.r; pcost = pcost + (e.total or 0) end
       end
     end
-    if pn > 0 then
-      UI.detail1:SetText(fmt("%s %d writs, %s rep for about %s%s", col("gold", "Today:"), pn, col("white", prep), Money(pcost),
-        pdone > 0 and col("grey", fmt("  (%d turned in)", pdone)) or ""))
+    if pn > 0 and pdone == pn then
+      UI.detail1:SetText(fmt("%s all %d writs turned in, %s rep earned. Drop all to plan tomorrow.", col("gold", "Today:"), pn, col("green", pdoneRep)))
+    elseif pn > 0 then
+      UI.detail1:SetText(fmt("%s %d of %d writs left, %s rep for about %s%s", col("gold", "Today:"), pn - pdone, pn, col("white", prep), Money(pcost),
+        pdone > 0 and col("grey", fmt("  (%d turned in, %d rep)", pdone, pdoneRep)) or ""))
     else
       UI.detail1:SetText(col("grey", fmt("%d writs. In bags: %d (%d turned in today). Shift-click to plan today.", #rows, own, done)))
     end
