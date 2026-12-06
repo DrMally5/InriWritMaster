@@ -30,7 +30,7 @@ CONFIG_PATH = os.path.join(HERE, "config.ini")
 
 # Shortest time a listing with this time_left can still have on it.
 # A listing that vanishes before that time is up was bought or cancelled, not expired.
-VERSION = "4.3"
+VERSION = "4.4"
 WATCH = []  # items worth checking live in game: they sell often at a known price
 NEAR = []  # best "almost flips" from the last ranking, shown so you can judge the filters
 TL_MIN = {"SHORT": 0, "MEDIUM": 30 * 60, "LONG": 2 * 3600, "VERY_LONG": 8 * 3600}  # Forever: 2h/8h/24h posts
@@ -55,6 +55,8 @@ DEFAULTS = {
     "min_sale_events": "3",
     "max_buy_gold": "500",
     "top_n": "40",
+    "watch_n": "400",                # live watchlist size (Phase 2: was 150)
+    "watch_min_profit_gold": "0.15", # smallest profit a watch item must be able to make (micro bankroll)
     "addon_data_path": r"..\Interface\AddOns\InriAHData\Data.lua",
     "out_dir": "",
 }
@@ -339,6 +341,7 @@ def rank_flips(con, cfg, listings, now_ts):
     hold_days = float(cfg["hold_days"])
     min_events = int(cfg["min_sale_events"])
     max_buy = float(cfg["max_buy_gold"]) * 10000
+    watch_min_profit = float(cfg["watch_min_profit_gold"]) * 10000
 
     since7 = now_ts - 7 * 86400
     since3 = now_ts - 3 * 86400
@@ -391,7 +394,8 @@ def rank_flips(con, cfg, listings, now_ts):
         cap = max(1, int(per_day * min(hold_days, 1.0)))  # never more than about a day of sales
         ceiling = sale_price * (1 - AH_CUT) * (1 - min_margin)
         # live watchlist: plain items only (gear with suffixes can't be searched by item ID alone)
-        if key.isdigit() and ceiling <= max_buy and cap * sale_price * (1 - AH_CUT) * min_margin >= min_profit:
+        # (Phase 2: cheap liquid items stay in: the addon decides with your bankroll profile)
+        if key.isdigit() and ceiling <= max_buy and cap * sale_price * (1 - AH_CUT) * min_margin >= watch_min_profit:
             WATCH.append(dict(item_id=int(key), sell=int(sale_price), per_day=per_day, cap=cap,
                               turnover=min(per_day, cap) * sale_price))
         if key not in by_key:
@@ -439,7 +443,7 @@ def rank_flips(con, cfg, listings, now_ts):
     NEAR.sort(key=lambda f: f["profit"], reverse=True)
     del NEAR[10:]
     WATCH.sort(key=lambda w: w["turnover"], reverse=True)
-    del WATCH[int(cfg.get("watch_n", 150)):]
+    del WATCH[int(cfg["watch_n"]):]
     return flips[: int(cfg["top_n"])], days
 
 
