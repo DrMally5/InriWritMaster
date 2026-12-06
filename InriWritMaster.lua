@@ -45,7 +45,9 @@ local DEFAULTS = {
                vendorProf = 1 },
   pos = nil,
 }
-local CHAR_DEFAULTS = { known = {}, routeSkip = {} }    -- known: [itemID] = true for recipes this character knows; routeSkip: [questID] = expiry time
+local CHAR_DEFAULTS = { known = {}, routeSkip = {}, view = {} }
+-- list view settings kept per character (tab, filters, sort); everything else stays account-wide
+local VIEW_KEYS = { "tier", "ownedOnly", "hideDone", "planOnly", "craftOnly", "sort", "sortAsc", "prof", "vendorProf" }    -- known: [itemID] = true for recipes this character knows; routeSkip: [questID] = expiry time
 
 local function fill(dst, src)
   for k, v in pairs(src) do
@@ -1046,7 +1048,12 @@ local function CreateList(parent, top, bottom)
       r.item = item
       if item then
         local cells = self.cellFn(item)
-        for c = 1, #self.cols do r.cells[c]:SetText(cells[c] or "") end
+        for c = 1, #self.cols do
+          r.cells[c]:SetText(cells[c] or "")
+          -- prices a day or more old: price columns are faded so they read as "check before buying"
+          local faded = WM.priceStale and self.cols[c].price
+          r.cells[c]:SetAlpha(faded and 0.4 or (self.cols[c].dim and 0.65 or 1))
+        end
         if self.cols[1] and self.cols[1].icon and cells.icon then r.icon:SetTexture(cells.icon); r.icon:Show() else r.icon:Hide() end
         r:SetAlpha(cells.dim and 0.45 or 1)
         r.planTex:SetShown(cells.planned == true); r.planBar:SetShown(cells.planned == true)
@@ -1337,13 +1344,42 @@ function WM.UpdateAutoAH()
   b:SetActive(on and true or false)
 end
 
+local function UpdatePriceStale()
+  local age = WritPriceAge()
+  WM.priceStale = (age and age >= 1) and true or false
+end
+
 local function UpdateHeader()
   local name, reaction, cur, lo, hi = GetRep()
   local camp = WM.CAMP[PlayerFaction()]
   local standing = reaction and _G["FACTION_STANDING_LABEL" .. reaction] or "?"
+  -- today's plan at a glance: what is left, what it costs, what can be delivered now
+  local pn, prep, pcost, ready, need, buy = 0, 0, 0, 0, 0, 0
+  for q in pairs(WM.Plan()) do
+    local w = WM.byQuest[q]
+    if w and not IsDoneToday(q) then
+      local e = EvalWrit(w)
+      pn = pn + 1; prep = prep + w.r
+      if (WM.owned[w.w] or 0) > 0 then
+        if (WM.owned[w.i] or 0) >= (w.n or 1) then ready = ready + 1 else need = need + 1; pcost = pcost + (e.itemCost or 0) end
+      else
+        buy = buy + 1; pcost = pcost + (e.total or 0)
+      end
+    end
+  end
+  local today
+  if pn > 0 then
+    local parts = {}
+    if ready > 0 then parts[#parts + 1] = col("green", ready .. " ready") end
+    if need > 0 then parts[#parts + 1] = col("orange", need .. " need item") end
+    if buy > 0 then parts[#parts + 1] = col("white", buy .. " to buy") end
+    today = fmt("%s %d writs, %s rep%s  %s", col("gold", "Today:"), pn, col("white", prep),
+      pcost > 0 and (", " .. Money(pcost, true)) or "", table.concat(parts, col("grey", " " .. SEP .. " ")))
+  end
   if name and cur and hi and lo then
-    UI.status:SetText(fmt("%s  %s  %s", col("grey", camp.name), col("gold", standing),
-      col("white", fmt("%d / %d", cur - lo, max(1, hi - lo)))))
+    local rep = fmt("%s  %s", col("gold", standing), col("white", fmt("%d / %d", cur - lo, max(1, hi - lo))))
+    -- with a plan, the camp name makes way for the summary
+    UI.status:SetText(today and (rep .. "   " .. today) or fmt("%s  %s", col("grey", camp.name), rep))
   else
     UI.status:SetText(col("grey", camp.name .. " — not discovered yet"))
   end
@@ -1353,8 +1389,8 @@ local function UpdateHeader()
     -- freshness of writ prices: newest age among the three sealed writs
     local age = WritPriceAge()
     -- Auctionator only records the calendar day an item was seen (local midnight), so 1 just means "yesterday"
-    if age and age >= 2 then ah = col("orange", fmt("prices %d days old   ", age))
-    elseif age == 1 then ah = col("grey", "prices from yesterday   ") end
+    if age and age >= 2 then ah = col("orange", fmt("prices %dd old   ", age))
+    elseif age == 1 then ah = col("grey", "prices 1d old   ") end
   end
   local reset = WM.ResetText and WM.ResetText() or ""
   WM.UpdateAutoAH()
@@ -1371,10 +1407,10 @@ local WRIT_COLS = {
   { title = "Qty", w = 26, j = "CENTER" },
   { title = "Tier", w = 44, sort = "tier" },
   { title = "Rep", w = 36, j = "RIGHT" },
-  { title = "Writ", w = 76, j = "RIGHT", dim = true },
-  { title = "Item", w = 82, j = "RIGHT", dim = true },
-  { title = "Total", w = 82, j = "RIGHT", sort = "total" },
-  { title = "Rep/gold", w = 70, j = "RIGHT", sort = "eff" },
+  { title = "Writ", w = 76, j = "RIGHT", dim = true, price = true },
+  { title = "Item", w = 82, j = "RIGHT", dim = true, price = true },
+  { title = "Total", w = 82, j = "RIGHT", sort = "total", price = true },
+  { title = "Rep/gold", w = 70, j = "RIGHT", sort = "eff", price = true },
   { title = "Customer zone", w = 168, sort = "zone" },
 }
 
@@ -1690,10 +1726,10 @@ local CRATE_COLS = {
   { title = "Lvl", w = 34, j = "CENTER" },
   { title = "Favor", w = 46, j = "RIGHT" },
   { title = "Cheapest fill", w = 220 },
-  { title = "Fill cost", w = 80, j = "RIGHT" },
-  { title = "Crate AH", w = 76, j = "RIGHT" },
-  { title = "Total", w = 80, j = "RIGHT" },
-  { title = "Favor/gold", w = 74, j = "RIGHT" },
+  { title = "Fill cost", w = 80, j = "RIGHT", price = true },
+  { title = "Crate AH", w = 76, j = "RIGHT", price = true },
+  { title = "Total", w = 80, j = "RIGHT", price = true },
+  { title = "Favor/gold", w = 74, j = "RIGHT", price = true },
   { title = "Have", w = 34, j = "CENTER" },
 }
 
@@ -2141,9 +2177,11 @@ end
 -- Tab switching / refresh
 ---------------------------------------------------------------------------
 local TAB_FN = { ShowWrits, ShowCrates, ShowVendors, ShowInfo, ShowRoute }
+for i, f in ipairs(TAB_FN) do TAB_FN[i] = function() UpdatePriceStale(); f() end end
 function WM:ShowTab(i)
   if not UI.frame then return end
   UI.tab = i
+  if WM.cdb and WM.cdb.view and i ~= 5 then WM.cdb.view.tab = i end
   UI.list.offset, UI.list.selected, UI.selected, UI.list.multi = 0, nil, nil, false
   for j, b in ipairs(UI.tabs) do b:SetActive(j == i or (i == 5 and j == 1)) end
   if UI.btnRoute then UI.btnRoute.text:SetText(i == 5 and "Writs" or "Route") end
@@ -2180,7 +2218,7 @@ end
 
 function WM:Toggle()
   if not UI.frame then BuildFrame() end
-  if UI.frame:IsShown() then UI.frame:Hide() else UI.frame:Show(); WM:ShowTab(UI.tab or 1) end
+  if UI.frame:IsShown() then UI.frame:Hide() else UI.frame:Show(); WM:ShowTab(UI.tab or (WM.cdb and WM.cdb.view.tab) or 1) end
 end
 
 function InriWritMaster_OnCompartmentClick() WM:Toggle() end
@@ -2188,7 +2226,7 @@ function InriWritMaster_OnCompartmentClick() WM:Toggle() end
 function WM:Open(tab)
   if not UI.frame then BuildFrame() end
   if not UI.frame:IsShown() then UI.frame:Show() end
-  WM:ShowTab(tab or UI.tab or 1)
+  WM:ShowTab(tab or UI.tab or (WM.cdb and WM.cdb.view.tab) or 1)
 end
 
 -- shared helpers for Features.lua
@@ -2207,6 +2245,20 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     InriWritMasterDB = fill(InriWritMasterDB or {}, DEFAULTS)
     InriWritMasterCharDB = fill(InriWritMasterCharDB or {}, CHAR_DEFAULTS)
     WM.db, WM.cdb = InriWritMasterDB, InriWritMasterCharDB
+    -- move the view settings into this character's saved data (first login copies the shared values),
+    -- then route reads and writes of those keys there
+    local st, view = WM.db.settings, WM.cdb.view
+    setmetatable(st, nil)
+    for _, k in ipairs(VIEW_KEYS) do
+      if view[k] == nil then view[k] = rawget(st, k) end
+      rawset(st, k, nil)
+    end
+    local isView = {}
+    for _, k in ipairs(VIEW_KEYS) do isView[k] = true end
+    setmetatable(st, {
+      __index = function(_, k) if isView[k] then return view[k] end end,
+      __newindex = function(t, k, v) if isView[k] then view[k] = v else rawset(t, k, v) end end,
+    })
     -- settings from older versions that no longer exist
     for _, k in ipairs({ "ownedWritFree", "crateUseBags", "crateBags" }) do WM.db.settings[k] = nil end
     -- v1.0.13: quest-log scans used to read the continent maps too and saved continent coordinates

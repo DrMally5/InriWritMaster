@@ -139,30 +139,30 @@ WM.WRITS = {
   {q=94318, w=264118, i=13457, n=1, t="A", p="AL", s=305, r=200, c={"Gorzeeki Wildeyes", 1428, 12.4, 31.6}}, -- Greater Fire Protection Potion
   {q=94319, w=264119, i=9233, n=1, t="A", p="AL", s=265, r=200, c={"Hastings", 1430, 47.0, 75.3}}, -- Elixir of Detect Demon
   {q=94320, w=264120, i=9088, n=1, t="A", p="AL", s=255, r=200, c={"Adon", 1423, 50.9, 11.5}}, -- Gift of Arthas
-  {q=94321, w=264121, i=13513, n=1, t="A", p="AL", s=315, r=200, c=nil}, -- Flask of Chromatic Resistance
+  {q=94321, w=264121, i=13513, n=1, t="A", p="AL", s=315, r=200, c={"Earthcaller Franzahl", 1452, 54.0, 90.4}}, -- Flask of Chromatic Resistance
   {q=94322, w=264122, i=3387, n=1, t="A", p="AL", s=275, r=200, c={"Jarund Stoutstrider", 1451, 82.0, 18.1}}, -- Limited Invulnerability Potion
   {q=94323, w=264123, i=18253, n=1, t="A", p="AL", s=310, r=200, c={"Kirala Fairgrass", 1422, 59.6, 53.1}}, -- Major Rejuvenation Potion
   {q=94324, w=264124, i=246948, n=1, t="A", p="AL", s=260, r=200, c={"Bor'dorc", 1452, 64.8, 33.2}}, -- Distilled Firewater
-  {q=94325, w=264125, i=12417, n=1, t="A", p="BL", s=290, r=200, c=nil}, -- Radiant Circlet
+  {q=94325, w=264125, i=12417, n=1, t="A", p="BL", s=290, r=200, c={"Rayan Dawnrisen", 1447, 30.0, 40.2}}, -- Radiant Circlet
   {q=94326, w=264126, i=12416, n=1, t="A", p="BL", s=255, r=200, c={"Kum'isha the Collector", 1419, 52.0, 35.6}}, -- Radiant Belt
   {q=94327, w=264127, i=7929, n=1, t="A", p="BL", s=225, r=200, c={"Ugkragg", 1428, 38.4, 35.4}}, -- Orcish War Leggings
   {q=94328, w=264128, i=7969, n=1, t="A", p="BL", s=230, r=200, c={"Calliard", 1430, 48.4, 68.7}}, -- Mithril Spurs
-  {q=94329, w=264129, i=12422, n=1, t="A", p="BL", s=295, r=200, c=nil}, -- Imperial Plate Chest
+  {q=94329, w=264129, i=12422, n=1, t="A", p="BL", s=295, r=200, c={"Injured Soldier", 1423, 63.0, 43.2}}, -- Imperial Plate Chest
   {q=94330, w=264130, i=20549, n=1, t="A", p="BL", s=320, r=200, c=nil}, -- Darkrune Gauntlets
-  {q=94331, w=264131, i=12775, n=1, t="A", p="BL", s=280, r=200, c=nil}, -- Huge Thorium Battleaxe
+  {q=94331, w=264131, i=12775, n=1, t="A", p="BL", s=280, r=200, c={"Cenarion Hold Berserker", 1451, 56.5, 36.3}}, -- Huge Thorium Battleaxe
   {q=94332, w=264132, i=15872, n=1, t="A", p="BL", s=250, r=200, c=nil}, -- Arcanite Skeleton Key
   {q=94333, w=264133, i=7947, n=1, t="A", p="BL", s=255, r=200, c={"Xizzer Fizzbolt", 1452, 60.8, 38.6}}, -- Ebon Shiv
   {q=94334, w=264134, i=16023, n=1, t="A", p="EN", s=295, r=200, c={"Rayan Dawnrisen", 1447, 30.0, 40.2}}, -- Masterwork Target Dummy
   {q=94335, w=264135, i=10504, n=1, t="A", p="EN", s=265, r=200, c={"Kum'isha the Collector", 1419, 52.0, 35.6}}, -- Green Lens
   {q=94336, w=264136, i=15996, n=1, t="A", p="EN", s=285, r=200, c={"Ugkragg", 1428, 38.4, 35.4}}, -- Lifelike Mechanical Toad
   {q=94337, w=264137, i=18645, n=1, t="A", p="EN", s=275, r=200, c={"Hastings", 1430, 47.0, 75.3}}, -- Alarm-O-Bot
-  {q=94338, w=264138, i=18587, n=1, t="A", p="EN", s=285, r=200, c=nil}, -- Goblin Jumper Cables XL
+  {q=94338, w=264138, i=18587, n=1, t="A", p="EN", s=285, r=200, c={"Caretaker Alen", 1423, 69.9, 53.7}}, -- Goblin Jumper Cables XL
   {q=94339, w=264139, i=18232, n=1, t="A", p="EN", s=320, r=200, c={"Kaylaena Springwhisper", 2482, 60.1, 61.2}}, -- Field Repair Bot 74A
   {q=94340, w=264140, i=18631, n=1, t="A", p="EN", s=270, r=200, c={"Khur Hornstriker", 1451, 48.7, 37}}, -- Truesilver Transformer
   {q=94341, w=264141, i=10548, n=1, t="A", p="EN", s=260, r=200, c={"Suspicious Adventurer", 1422, 65.7, 76.1}}, -- Sniper Scope
   {q=94342, w=264142, i=21277, n=1, t="A", p="EN", s=320, r=200, c=nil}, -- Tranquil Mechanical Yeti
   {q=94343, w=264143, i=15087, n=1, t="A", p="LW", s=285, r=200, c=nil}, -- Wicked Leather Pants
-  {q=94344, w=264144, i=18258, n=1, t="A", p="LW", s=285, r=200, c=nil}, -- Gordok Ogre Suit
+  {q=94344, w=264144, i=18258, n=1, t="A", p="LW", s=285, r=200, c={"Kum'isha the Collector", 1419, 52.0, 35.6}}, -- Gordok Ogre Suit
   {q=94345, w=264145, i=15053, n=1, t="A", p="LW", s=280, r=200, c=nil}, -- Volcanic Breastplate
   {q=94346, w=264146, i=15094, n=1, t="A", p="LW", s=285, r=200, c={"Hastings", 1430, 47.0, 75.3}}, -- Runic Leather Headband
   {q=94347, w=264147, i=15084, n=1, t="A", p="LW", s=260, r=200, c={"Quartermaster Miranda Breechlock", 1423, 71.8, 50.2}}, -- Wicked Leather Bracers

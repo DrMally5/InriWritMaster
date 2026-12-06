@@ -20,7 +20,7 @@ Type `/writ` to open it, or click the minimap button.
 - Customer name and coordinates for every known writ, with a waypoint on right-click (TomTom if installed, otherwise the built-in map pin).
 - The **Route** button shows a delivery route for the writs in your bags right in the window (`/writ route` prints it in chat).
 - The route takes the shortest order it can find, including the boat or zeppelin to the other continent, and after each turn-in it sets a waypoint to the next stop by itself. Writs whose item isn't in your bags are left out, and you can Alt-click a writ in the list to skip it until the daily reset.
-- Customers for all Journeyman and Expert writs and 32 of 45 Artisan writs are built in. The game doesn't mark most writ customers on the map, so WritMaster also remembers each new customer on your account the first time you turn that writ in.
+- Customers for all Journeyman and Expert writs and 38 of 45 Artisan writs are built in. The game doesn't mark most writ customers on the map, so WritMaster also remembers each new customer on your account the first time you turn that writ in.
 
 **Plan your day**
 - Goal planner on the Info tab: days and gold to your next standing and to Exalted, doing the 5, 10 or 20 best-value writs a day.
@@ -62,7 +62,7 @@ Type `/writ` to open it, or click the minimap button.
 
 ## Data and accuracy
 
-Writ quests, items and customer locations come from game data and community sources (Questie's database). The last 13 Artisan customers, Artisan crate payouts and a few vendor prices are not confirmed yet. The addon learns customers as you play, and the static data will be updated as more becomes known. Corrections are welcome in [Issues](../../issues).
+Writ quests, items and customer locations come from game data and community sources (Questie's database). The last 7 Artisan customers, Artisan crate payouts and a few vendor prices are not confirmed yet. The addon learns customers as you play, and the static data will be updated as more becomes known. Corrections are welcome in [Issues](../../issues).
 
 ## Credits
 

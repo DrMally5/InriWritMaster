@@ -1,5 +1,12 @@
 # Inri's WritMaster
 
+## v1.0.16 (2026-12-06)
+
+- 6 more Artisan writ customers built in, from Questie's latest Forever database (12.18.0): Flask of Chromatic Resistance, Radiant Circlet, Imperial Plate Chest, Huge Thorium Battleaxe, Goblin Jumper Cables XL and Gordok Ogre Suit. 38 of 45 Artisan customers are now known; the other 7 are still learned when you turn them in.
+- Today at a glance: with writs on today's list, the header shows how many are left, their rep, what they still cost, and how many are ready to deliver, need their item or are still to buy.
+- Old prices are easy to spot: when prices are a day or more old, the price columns on the Writs and Crates tabs fade out until you scan again.
+- Each character remembers its own tab, filters and sort order, so an alt with other professions no longer changes your main's view. Your current settings are copied to each character the first time it logs in.
+
 ## v1.0.15 (2026-12-03)
 
 - Item tooltips from older tooltip hooks also skip values the game hides from addons (same fix as v1.0.14, for the one path it missed).
