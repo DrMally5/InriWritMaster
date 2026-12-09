@@ -41,7 +41,7 @@ local DEFAULTS = {
   learned = {},        -- [questID] = {name, mapID, x, y}
   recipes = {},        -- [itemID] = {yield, {{reagentID, qty}, ...}}
   vendorCost = {},     -- [itemID] = favor cost seen at a vendor
-  settings = { tier = "ALL", ownedOnly = false, hideDone = false, craftOnly = false, sort = "eff", sortAsc = false, autoAH = true, autoCamp = true, minimap = true, minimapAngle = 200, tooltips = true, tipShift = true, prof = "MINE", scale = 1, loginSummary = true, perDay = 10, preferTSM = false,
+  settings = { tier = "ALL", ownedOnly = false, hideDone = false, craftOnly = false, sort = "eff", sortAsc = false, autoAH = true, autoCamp = true, minimap = true, minimapAngle = 200, arrow = true, tooltips = true, tipShift = true, prof = "MINE", scale = 1, loginSummary = true, perDay = 10, preferTSM = false,
                vendorProf = 1 },
   pos = nil,
 }
@@ -506,6 +506,8 @@ end
 ---------------------------------------------------------------------------
 function WM:Waypoint(map, x, y, title, silent)
   if not (map and x and y) then Print("No coordinates known for that target yet."); return end
+  WM.arrowTarget = { map = map, x = x, y = y, title = title }
+  if WM.UpdateArrow then WM.UpdateArrow() end
   local zone = ZoneName(map) or "?"
   if TomTom and TomTom.AddWaypoint then
     pcall(TomTom.AddWaypoint, TomTom, map, x / 100, y / 100, { title = title, persistent = false, minimap = true, world = true })
@@ -533,6 +535,97 @@ local function PlayerWorld()
   if not p then return nil end
   local px, py = p:GetXY()
   return WorldPos(map, px * 100, py * 100)
+end
+
+---------------------------------------------------------------------------
+-- Route arrow: a small movable arrow that points at the current waypoint while a delivery
+-- route is running (not shown when TomTom is installed, TomTom has its own arrow).
+---------------------------------------------------------------------------
+local ARROW_TEX = "Interface\\Minimap\\MinimapArrow"
+local function ArrowWanted()
+  local st = WM.db and WM.db.settings
+  return st and st.arrow ~= false and WM.routeActive and WM.arrowTarget ~= nil and not (TomTom and TomTom.AddWaypoint)
+end
+local function ArrowTick(f, elapsed)
+  f.t = (f.t or 0) + elapsed
+  if f.t < 0.05 then return end
+  f.t = 0
+  if not ArrowWanted() then f:Hide() return end
+  local tg = WM.arrowTarget
+  local pc, px, py = PlayerWorld()
+  local tc, tx, ty = WorldPos(tg.map, tg.x, tg.y)
+  f.name:SetText(tg.title or "")
+  if not (pc and tc) then
+    f.arrow:Hide(); f.dist:SetText("|cff8a8a8ano position here|r") return
+  end
+  if pc ~= tc then
+    f.arrow:Hide(); f.dist:SetText("|cffe0a040on the other continent|r") return
+  end
+  local dx, dy = tx - px, ty - py
+  local yards = math.sqrt(dx * dx + dy * dy)
+  if yards < 10 then
+    f.arrow:Hide(); f.dist:SetText("|cff55d455Arrived|r") return
+  end
+  f.dist:SetText(yards >= 1000 and fmt("%.1fk yds", yards / 1000) or fmt("%d yds", yards))
+  local ok, facing = pcall(GetPlayerFacing)
+  if not ok or facing == nil or (WM.Secret and WM.Secret(facing)) then f.arrow:Hide() return end
+  -- Work out north and east in world coordinates from the player's own map (map x runs east,
+  -- map y runs south), so the arrow does not depend on how the world axes are laid out.
+  local map = C_Map.GetBestMapForUnit("player")
+  local _, ox, oy = WorldPos(map, 0, 0)
+  local _, ex, ey = WorldPos(map, 100, 0)
+  local _, sx, sy = WorldPos(map, 0, 100)
+  if not (ox and ex and sx) then f.arrow:Hide() return end
+  local ux, uy = ex - ox, ey - oy
+  local ul = math.sqrt(ux * ux + uy * uy)
+  local vx, vy = ox - sx, oy - sy
+  local vl = math.sqrt(vx * vx + vy * vy)
+  if ul == 0 or vl == 0 then f.arrow:Hide() return end
+  local east = (dx * ux + dy * uy) / ul
+  local north = (dx * vx + dy * vy) / vl
+  -- GetPlayerFacing: 0 = north, growing counter-clockwise (towards west); SetRotation also turns counter-clockwise
+  f.arrow:SetRotation(math.atan2(-east, north) - facing)
+  f.arrow:Show()
+end
+local function CreateArrow()
+  local f = CreateFrame("Button", "InriWritMasterArrow", UIParent)
+  f:SetSize(150, 72)
+  f:SetFrameStrata("MEDIUM")
+  f:SetClampedToScreen(true)
+  f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", function(s) s:StartMoving() end)
+  f:SetScript("OnDragStop", function(s)
+    s:StopMovingOrSizing()
+    local p, _, rp, x, y = s:GetPoint()
+    WM.db.arrowPos = { p, rp, x, y }
+  end)
+  f:RegisterForClicks("RightButtonUp")
+  f:SetScript("OnClick", function() WM.db.settings.arrow = false; f:Hide()
+    Print("Route arrow off. Turn it back on with /writ arrow or on the Info tab.") end)
+  f:SetScript("OnEnter", function(s)
+    GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("WritMaster route arrow", 1, 0.82, 0)
+    GameTooltip:AddLine("Points at your next route stop. Drag to move, right-click to turn off.", 1, 1, 1, true); GameTooltip:Show()
+  end)
+  f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.arrow = f:CreateTexture(nil, "ARTWORK")
+  f.arrow:SetTexture(ARROW_TEX); f.arrow:SetSize(42, 42); f.arrow:SetPoint("TOP", 0, 0)
+  f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.name:SetPoint("TOP", f.arrow, "BOTTOM", 0, -1); f.name:SetWidth(150); f.name:SetWordWrap(false)
+  f.dist = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.dist:SetPoint("TOP", f.name, "BOTTOM", 0, -1)
+  local pos = WM.db.arrowPos
+  if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("TOP", UIParent, "TOP", 0, -140) end
+  f:SetScript("OnUpdate", ArrowTick)
+  f:Hide()
+  return f
+end
+-- Show or hide the arrow after the route or the waypoint changed.
+function WM.UpdateArrow()
+  if not WM.db then return end
+  if not ArrowWanted() then if WM.arrowFrame then WM.arrowFrame:Hide() end return end
+  WM.arrowFrame = WM.arrowFrame or CreateArrow()
+  WM.arrowFrame.t = 1
+  WM.arrowFrame:Show()
 end
 
 local function Dist(a, b)
@@ -707,6 +800,7 @@ function WM:BuildRoute(justDone)
   if ordered[1] and ordered[1].dock then WM.routeCrossing = ordered[1].toCont end
   local R = { ordered = ordered, unknown = unknown, needItem = needItem, skipped = skippedList, deliveries = deliveries }
   WM.lastRoute = R
+  if WM.UpdateArrow then WM.UpdateArrow() end
   return R
 end
 
@@ -2072,6 +2166,8 @@ local function ShowInfo()
   AddFilter("Row tips need Shift", 124, function() st.tipShift = not st.tipShift; ShowInfo() end, st.tipShift,
     "Only show the tooltip for a list row while you hold Shift.")
   AddFilter("Tooltips", 60, function() st.tooltips = not st.tooltips; ShowInfo() end, st.tooltips, "Add WritMaster info to item tooltips.")
+  AddFilter("Route arrow", 84, function() st.arrow = not st.arrow; WM.UpdateArrow(); ShowInfo() end, st.arrow,
+    "A small arrow that points at the next stop while a route is running. Drag it to move it. Not shown when TomTom is installed (TomTom has its own arrow).")
   local g = BeginGroup2("Window size", 66, "Size of the WritMaster window. Also: /writ scale 80 to 150")
   for _, v in ipairs({ 0.9, 1, 1.1, 1.25 }) do
     AddFilter2(fmt("%d%%", v * 100), 40, function() WM.SetScale(v); ShowInfo() end, math.abs((st.scale or 1) - v) < 0.01)
@@ -2152,6 +2248,7 @@ local function ShowInfo()
   add(col("gold", "Tips"))
   add("  Route button: your route in the window, next stop in gold, boats included. Click a stop for a waypoint.")
   add("  The next stop is set by itself after each turn-in and when you arrive on the other continent.")
+  add("  While a route runs, a small arrow points at the next stop (drag to move, right-click or /writ arrow to turn off).")
   add("  Drag stops in the route to do them in your own order (kept until the daily reset). Auto order or /writ route auto undoes it.")
   add("  Open each profession window once so WritMaster can price crafting from materials.")
   add("  Customers for writs marked 'unknown' are saved automatically the first time you turn one in.")
@@ -2527,8 +2624,14 @@ SlashCmdList.INRIWRITMASTER = function(msg)
   msg = strlower(strtrim(msg or ""))
   if msg == "route" then WM:Route()
   elseif msg == "route auto" or msg == "route reset" then WM:AutoRouteOrder()
+  elseif msg == "arrow" then
+    local st = WM.db.settings
+    st.arrow = not st.arrow; WM.UpdateArrow()
+    Print(st.arrow and "Route arrow on (shows while a route is running)." or "Route arrow off.")
+    if st.arrow and WM.arrowFrame == nil and not WM.routeActive then Print("Start a route with the Route button to see it.") end
   elseif msg == "scan" then ScanBags(); wipe(priceCache); Print("Bags rescanned."); WM:Refresh()
   elseif msg == "reset" then WM.db.pos = nil; if UI.frame then UI.frame:ClearAllPoints(); UI.frame:SetPoint("CENTER") end
+    WM.db.arrowPos = nil; if WM.arrowFrame then WM.arrowFrame:ClearAllPoints(); WM.arrowFrame:SetPoint("TOP", UIParent, "TOP", 0, -140) end
   elseif msg == "forget" then wipe(WM.db.learned); Print("Learned customer locations cleared.")
   elseif msg == "list" then WM:ShoppingList()
   elseif msg == "vendor" then
@@ -2560,7 +2663,7 @@ SlashCmdList.INRIWRITMASTER = function(msg)
     else WM.SetScale(n / 100); Print(fmt("Window size %d%%.", floor(WM.db.settings.scale * 100 + 0.5))) end
   elseif msg == "mm" or msg == "minimap" then WM.db.settings.minimap = not WM.db.settings.minimap; if WM.UpdateMinimap then WM.UpdateMinimap() end
   elseif msg == "help" then
-    Print("/writ, /writ route, /writ route auto, /writ list, /writ clear, /writ mm, /writ scale, /writ prices, /writ scan, /writ vendor, /writ reset, /writ forget")
+    Print("/writ, /writ route, /writ route auto, /writ arrow, /writ list, /writ clear, /writ mm, /writ scale, /writ prices, /writ scan, /writ vendor, /writ reset, /writ forget")
   else
     local ok, err = xpcall(function() WM:Toggle() end, function(e) return tostring(e) .. "\n" .. (debugstack and debugstack(2, 6, 0) or "") end)
     if not ok then Print(col("red", "error opening window:") .. " " .. tostring(err)) end

@@ -1,5 +1,9 @@
 # Inri's WritMaster
 
+## v1.0.18 (unreleased)
+
+- Route arrow: while a delivery route is running, a small arrow points at the next stop and shows the distance in yards. It follows the route as stops change and hides when the route is done. Drag it to move it, right-click it (or type `/writ arrow`, or use the Info tab) to turn it off. If you use TomTom, its own arrow is used instead.
+
 ## v1.0.17 (unreleased)
 
 - Drag stops in the route to do them in your own order, for example two Swamp of Sorrows customers before Blasted Lands. Your order is kept until the daily reset, the next-stop waypoint and the automatic next stop after each turn-in follow it, and the boat or zeppelin rows move with it. New stops are added after yours. Press **Auto order** (or type `/writ route auto`) to go back to the shortest route.
