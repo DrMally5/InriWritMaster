@@ -97,7 +97,7 @@ end
 
 local function Done(msg)
   if msg then H.Print(msg) end
-  B.state, B.item, B.auction, B.total, B.tok = "idle", nil, nil, nil, nil
+  B.state, B.item, B.auction, B.total, B.tok, B.force = "idle", nil, nil, nil, nil, nil
   Update()
 end
 
@@ -112,11 +112,13 @@ local function Timeout(secs, msg)
   end)
 end
 
-local function Skip(e, why)
+-- unit: the price per item the AH asked (nil when skipped by hand)
+local function Skip(e, why, unit)
   B.skip = B.skip or {}
   B.skip[e.id] = true
+  B.lastSkip = { id = e.id, name = e.name, qty = B.qty or e.qty, unit = unit, cap = B.cap }
   if not why then Done(fmt("%s skipped until you reopen the AH.", col("white", e.name))) return end
-  Done(fmt("%s %s %s", col("white", e.name), why, col("grey", "Skipped until you reopen the AH; buy it by hand if you still want it.")))
+  Done(fmt("%s %s %s", col("white", e.name), why, col("grey", "Skipped until you reopen the AH. Shift-click Buy next to buy it anyway.")))
 end
 
 ---------------------------------------------------------------------------
@@ -186,13 +188,36 @@ function WM.BuyPress(mouse)
   end
   if B.state == "confirm" then Confirm() return end
   if B.state ~= "idle" then H.Print("One moment, still waiting for the AH.") return end
+  -- Shift-click: buy the last skipped item anyway, at today's price (Confirm shows the total first)
+  local last = B.lastSkip
+  B.lastSkip = nil
+  if IsShiftKeyDown and IsShiftKeyDown() and last then
+    local f
+    for _, x in ipairs(WM:ShopNeeds()) do if x.id == last.id then f = x end end
+    if not f then H.Print(fmt("%s isn't needed any more.", col("white", last.name))) Update() return end
+    if B.skip then B.skip[f.id] = nil end
+    B.item, B.qty, B.cap, B.force = f, f.qty, math.huge, true
+    B.com = IsCommodity(f.id)
+    H.Print(fmt("Buying %s at today's price: check the total before you press Confirm.", col("white", f.name)))
+    if B.com then
+      B.state, B.tok = "quoting", {}
+      local ok, err = pcall(C_AuctionHouse.StartCommoditiesPurchase, f.id, f.qty)
+      if not ok then Done("Couldn't ask the AH for a price: " .. tostring(err)) return end
+      Timeout(6, "The AH didn't give a price. Press Buy next again.")
+      Update()
+    else
+      Search()
+    end
+    return
+  end
   local e = NextItem()
   while e do
     local cap = Cap(e.id)
     if cap then break end
     B.skip = B.skip or {}
     B.skip[e.id] = true
-    H.Print(fmt("%s has no known AH price, so it isn't bought automatically. %s", col("white", e.name), col("grey", "Search it in Auctionator.")))
+    B.lastSkip = { id = e.id, name = e.name, qty = e.qty }
+    H.Print(fmt("%s has no known AH price, so it isn't bought automatically. %s", col("white", e.name), col("grey", "Shift-click Buy next to buy it anyway.")))
     e = NextItem()
   end
   if not e then
@@ -232,6 +257,13 @@ function WM.BuyText()
   elseif (B.state == "searching" or B.state == "quoting") and e then
     return "Checking...", "Checking the price of " .. e.name .. "..."
   end
+  local ls = B.lastSkip
+  if ls and B.state == "idle" then
+    local what = ls.unit and fmt("now %s each%s", Money(ls.unit), ls.cap and ls.cap < math.huge and (" (limit " .. Money(ls.cap) .. ")") or "")
+      or (ls.cap and "skipped" or "no price known")
+    return "Buy next", fmt("%s %s, %s. %s", col("orange", "Skipped:"), col("white", fmt("%d x %s", ls.qty or 1, ls.name)), what,
+      col("gold", "Shift-click: buy anyway")), false, false
+  end
   local nx, left = NextItem()
   if not nx then return "Buy next", col("grey", "Nothing left to buy on today's list."), false, true end
   local cap = Cap(nx.id)
@@ -265,7 +297,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     if next(Bought()) then H.ScanBags(); WM.ReconcileBought() end
     return
   elseif event == "AUCTION_HOUSE_SHOW" then
-    B.ahOpen, B.skip = true, {}
+    B.ahOpen, B.skip, B.lastSkip = true, {}, nil
     Update()
     return
   elseif event == "AUCTION_HOUSE_CLOSED" then
@@ -284,7 +316,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     if total > B.cap * B.qty then
       pcall(C_AuctionHouse.CancelCommoditiesPurchase)
       Skip(e, fmt("costs %s for %d now (%s each), more than your limit of %s each.", Money(total), B.qty,
-        Money(floor(total / max(1, B.qty))), Money(B.cap)))
+        Money(floor(total / max(1, B.qty))), Money(B.cap)), floor(total / max(1, B.qty)))
       return
     end
     B.total, B.state, B.tok = total, "confirm", {}
@@ -317,7 +349,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
       end
     end
     if not best then
-      Skip(e, cheapest and fmt("is %s now, more than your limit of %s.", Money(cheapest), Money(B.cap)) or "isn't on the AH right now.")
+      Skip(e, cheapest and fmt("is %s now, more than your limit of %s.", Money(cheapest), Money(B.cap)) or "isn't on the AH right now.", cheapest)
       return
     end
     B.auction, B.total, B.state, B.tok = best, best.buyout, "confirm", {}

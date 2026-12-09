@@ -2,6 +2,8 @@
 
 ## v1.0.20 (2026-12-09)
 
+- **Buy next shows what it skipped.** When an item costs more than your limit (planned price +25%), or has no known price, the line beside Buy next now says so, for example "Skipped: 5 x Earthly Expert Herbs, now 9s each (limit 7s 36c)", instead of only a chat message.
+- **Buy anyway:** Shift-click Buy next to buy the skipped item at today's price. As always, Confirm shows the total before anything is bought.
 - The footer at the bottom of the window is taller, so its two text lines have room for two lines each and no longer overlap, whatever the text length.
 
 ## v1.0.19 (2026-12-09)
