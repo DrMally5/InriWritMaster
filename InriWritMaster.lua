@@ -1318,7 +1318,7 @@ local function RowTipOwner(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   end
 end
-local W, H = 860, 512
+local W, H = 860, 528
 
 local function SavePos(f)
   local p, _, rp, x, y = f:GetPoint()
@@ -1348,7 +1348,7 @@ local function BuildFrame()
   local tb = f:CreateTexture(nil, "BACKGROUND", nil, 1)
   tb:SetPoint("TOPLEFT", 3, -3); tb:SetPoint("TOPRIGHT", -3, -3); tb:SetHeight(29); tb:SetColorTexture(0.83, 0.69, 0.22, 0.06)
   local fb = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-  fb:SetPoint("BOTTOMLEFT", 3, 3); fb:SetPoint("BOTTOMRIGHT", -3, 3); fb:SetHeight(50); fb:SetColorTexture(0, 0, 0, 0.35)
+  fb:SetPoint("BOTTOMLEFT", 3, 3); fb:SetPoint("BOTTOMRIGHT", -3, 3); fb:SetHeight(66); fb:SetColorTexture(0, 0, 0, 0.35)
   local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", 12, -10)
   title:SetText(col("gold", "Inri's") .. " " .. col("white", "WritMaster"))
@@ -1420,14 +1420,14 @@ local function BuildFrame()
 
   Line(f, -91)
 
-  UI.list = CreateList(f, -96, 58)
-  UI.list:SetPoint("BOTTOMRIGHT", -8, 58)
+  UI.list = CreateList(f, -96, 74)
+  UI.list:SetPoint("BOTTOMRIGHT", -8, 74)
 
-  Line(f, -(H - 54))
+  Line(f, -(H - 70))
   UI.detail1 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   -- footer text: the first line hangs from the top of the footer, the hint text below it; each
   -- wraps to at most two lines, so the two can never run into each other
-  UI.detail1:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 12, 49); UI.detail1:SetPoint("RIGHT", -472, 0); UI.detail1:SetJustifyH("LEFT")
+  UI.detail1:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 12, 65); UI.detail1:SetPoint("RIGHT", -472, 0); UI.detail1:SetJustifyH("LEFT")
   UI.detail1:SetJustifyV("TOP")
   if UI.detail1.SetMaxLines then UI.detail1:SetMaxLines(2) end
   UI.detail2 = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")

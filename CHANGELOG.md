@@ -1,5 +1,9 @@
 # Inri's WritMaster
 
+## v1.0.20 (2026-12-09)
+
+- The footer at the bottom of the window is taller, so its two text lines have room for two lines each and no longer overlap, whatever the text length.
+
 ## v1.0.19 (2026-12-09)
 
 - Fixed overlapping text at the bottom of the window (for example the Crates tab's "Today" line running into the hint below it). The two footer lines now stack top to bottom and each wraps to at most two lines, and the footer buttons are a little narrower to give the text more room.
