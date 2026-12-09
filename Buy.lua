@@ -442,7 +442,7 @@ function WM.UpdateFillButton(show, anchor)
   local b = WM.fillButton
   if show and not b then
     b = CreateFrame("Button", "InriWritMasterFillCrateButton", UIParent, "SecureActionButtonTemplate, BackdropTemplate")
-    b:SetSize(80, 20)
+    b:SetSize(WM.FooterButtonWidth or 72, 20)
     b:SetFrameStrata("HIGH"); b:SetFrameLevel(50)
     b:RegisterForClicks("AnyUp", "AnyDown")
     b:SetAttribute("type", "macro")
@@ -450,18 +450,20 @@ function WM.UpdateFillButton(show, anchor)
     b:SetScript("PreClick", FillPreClick)
     if b.SetBackdrop then
       b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-      b:SetBackdropColor(0.18, 0.15, 0.08, 1); b:SetBackdropBorderColor(0.83, 0.69, 0.22, 1)
+      -- same look as the window's other buttons
+      b:SetBackdropColor(0.10, 0.09, 0.08, 1); b:SetBackdropBorderColor(0.40, 0.33, 0.18, 1)
     end
     b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.text:SetPoint("CENTER"); b.text:SetText("Fill crate"); b.text:SetTextColor(1, 0.82, 0.25)
-    b:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Fill crate", 1, 0.82, 0)
+    b.text:SetPoint("CENTER"); b.text:SetText("Fill crate"); b.text:SetTextColor(0.9, 0.9, 0.9)
+    b:SetScript("OnEnter", function(s) if s.SetBackdropBorderColor then s:SetBackdropBorderColor(0.83, 0.69, 0.22, 1) end
+      GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Fill crate", 1, 0.82, 0)
       GameTooltip:AddLine("Fills the next crate in your bags that you have the materials for: one crate per press. Split stacks are merged first (press again after). Not in combat. Bind a key in Key Bindings > AddOns.", 1, 1, 1, true); GameTooltip:Show() end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnLeave", function(s) if s.SetBackdropBorderColor then s:SetBackdropBorderColor(0.40, 0.33, 0.18, 1) end GameTooltip:Hide() end)
     WM.fillButton = b
   end
   if not b then return end
   if show and anchor then
-    b:ClearAllPoints(); b:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", -12, 12)
+    b:ClearAllPoints(); b:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", WM.FooterSlot and WM.FooterSlot(0) or -12, 12)
     local s1, s2 = anchor:GetEffectiveScale(), UIParent:GetEffectiveScale()
     if s1 and s2 and s2 > 0 then b:SetScale(s1 / s2) end
     b:Show()

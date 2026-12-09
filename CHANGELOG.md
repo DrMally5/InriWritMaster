@@ -1,13 +1,14 @@
 # Inri's WritMaster
 
-## v1.0.18 (unreleased)
+## v1.0.18 (2026-12-09)
 
-- **Fill crate** on the Crates tab: each press fills the next crate in your bags that you have the materials for, so pressing it repeatedly fills them all. A crate takes its fill from one stack, so when your materials are split (4 + 4 for an 8x fill) the first press merges them into one stack and the next press fills. Not in combat. You can bind a key to it in Key Bindings > AddOns.
-- **Several of the same crate:** Shift-click a crate again to plan more of it (shown as 3x Expert Parts), Shift-right-click to take one off. The Today line, Shop list and Buy next count every crate and its fill, minus crates and materials you already have.
-- **Buy next** at the Auction House: a button in the WritMaster window works through today's shopping list one item at a time. Press it to find the next item, press again to confirm. Ore, leather and other stackables are bought in one go; writs and crates one copy per press. It never pays more than the price WritMaster planned with +25% (and skips the item if the price went up), skips items with no known price, and right-click skips an item. Bought items come off the list right away, even while they're still in your mailbox (Auctionator's WritMaster list is updated when you leave the AH). You can bind a key to it in Key Bindings > AddOns.
-- Route arrow: while a delivery route is running, a small arrow points at the next stop and shows the distance in yards. It follows the route as stops change and hides when the route is done. Drag it to move it, right-click it (or type `/writ arrow`, or use the Info tab) to turn it off. If you use TomTom, its own arrow is used instead.
+- **Buy next at the Auction House.** A new button in the WritMaster window (shown while the AH is open) buys today's shopping list one item at a time. Press it to find the next item, then press Confirm. Ore, leather and other stackables are bought in one go; writs and crates one copy per Confirm. It never pays more than the price WritMaster planned with +25% and skips the item if the price went up, skips items with no known price, and right-click skips an item. Bought items come off the list straight away, even while they're still in your mailbox; Auctionator's WritMaster list is updated when you leave the AH. Bind a key in Key Bindings > AddOns.
+- **Plan several of the same crate.** Shift-click a crate again to plan more of it (shown as 20x Expert Parts), Shift-right-click to take one off. The Today line, Shop list and Buy next count every crate and its fill, minus crates and materials you already have.
+- **Fill crate.** A new button on the Crates tab: each press fills the next crate in your bags that you have the materials for, so you can keep pressing until they're all done. A crate takes its fill from one stack, so split stacks (4 + 4 for an 8x fill) are merged first and the next press fills. Not in combat. Bind a key in Key Bindings > AddOns.
+- **Route arrow.** While a delivery route is running, a small arrow points at the next stop and shows the distance. It follows the route and hides when you're done. Drag it to move it; right-click it, `/writ arrow` or the Info tab turns it off. TomTom users get TomTom's arrow instead.
+- Cleaner footer: the buttons are all the same size and evenly spaced, without gaps where a button is hidden. The Shop list button counts planned rows, so a big crate plan no longer spills out of it.
 
-## v1.0.17 (unreleased)
+## v1.0.17 (2026-12-09)
 
 - Drag stops in the route to do them in your own order, for example two Swamp of Sorrows customers before Blasted Lands. Your order is kept until the daily reset, the next-stop waypoint and the automatic next stop after each turn-in follow it, and the boat or zeppelin rows move with it. New stops are added after yours. Press **Auto order** (or type `/writ route auto`) to go back to the shortest route.
 - The footer's "Today" line now counts only the writs still left. When everything on today's list is turned in, it says so with the rep you earned, instead of "0 rep for about 0c".

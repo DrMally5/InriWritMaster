@@ -351,7 +351,9 @@ end
 function WM.PlanCount() local n = 0 for _ in pairs(WM.Plan()) do n = n + 1 end return n end
 function WM.CratePlanCount() local n = 0 for id in pairs(WM.CratePlan()) do n = n + WM.CrateCount(id) end return n end
 local function ShopLabel()
-  local n = WM.PlanCount() + WM.CratePlanCount()
+  -- planned rows (a crate planned 20x counts once), so the label fits the button
+  local n = WM.PlanCount()
+  for _ in pairs(WM.CratePlan()) do n = n + 1 end
   return n > 0 and ("Shop list (" .. n .. ")") or "Shop list"
 end
 local function PlanFor(tab) return tab == 2 and WM.CratePlan() or WM.Plan() end
@@ -1423,14 +1425,18 @@ local function BuildFrame()
 
   Line(f, -(H - 54))
   UI.detail1 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  UI.detail1:SetPoint("BOTTOMLEFT", 12, 34); UI.detail1:SetPoint("RIGHT", -466, 0); UI.detail1:SetJustifyH("LEFT")
+  UI.detail1:SetPoint("BOTTOMLEFT", 12, 34); UI.detail1:SetPoint("RIGHT", -486, 0); UI.detail1:SetJustifyH("LEFT")
   UI.detail2 = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  UI.detail2:SetPoint("BOTTOMLEFT", 12, 14); UI.detail2:SetPoint("RIGHT", -466, 0); UI.detail2:SetJustifyH("LEFT")
+  UI.detail2:SetPoint("BOTTOMLEFT", 12, 14); UI.detail2:SetPoint("RIGHT", -486, 0); UI.detail2:SetJustifyH("LEFT")
 
-  UI.btnWay = Button(f, "Waypoint", 70, 20, function() if UI.wayTarget then WM:Waypoint(unpack(UI.wayTarget)) end end)
-  UI.btnWay:SetPoint("BOTTOMRIGHT", -156, 12)
-  UI.btnShop = Button(f, "Scan all", 70, 20, function() WM:ShopSelected() end)
-  UI.btnShop:SetPoint("BOTTOMRIGHT", -82, 12)
+  -- footer buttons: one row of equal buttons, equal gaps, counted from the right edge
+  local BW = 72
+  local function Slot(k) return -(12 + k * (BW + 6)) end
+  WM.FooterSlot, WM.FooterButtonWidth = Slot, BW
+  UI.btnWay = Button(f, "Waypoint", BW, 20, function() if UI.wayTarget then WM:Waypoint(unpack(UI.wayTarget)) end end)
+  UI.btnWay:SetPoint("BOTTOMRIGHT", Slot(2), 12)
+  UI.btnShop = Button(f, "Scan all", BW, 20, function() WM:ShopSelected() end)
+  UI.btnShop:SetPoint("BOTTOMRIGHT", Slot(1), 12)
   UI.btnShop:HookScript("OnEnter", function(s)
     GameTooltip:SetOwner(s, "ANCHOR_TOP")
     GameTooltip:AddLine(s.text:GetText() or "Search")
@@ -1443,10 +1449,10 @@ local function BuildFrame()
     GameTooltip:Show()
   end)
   UI.btnShop:HookScript("OnLeave", function() GameTooltip:Hide() end)
-  UI.btnList = Button(f, "Shop list", 70, 20, function() WM:ShoppingList() end)
-  UI.btnList:SetPoint("BOTTOMRIGHT", -240, 12)
+  UI.btnList = Button(f, "Shop list", BW, 20, function() WM:ShoppingList() end)
+  UI.btnList:SetPoint("BOTTOMRIGHT", Slot(3), 12)
   UI.btnList:SetActive(true)   -- primary action: always gold
-  UI.btnPlan = Button(f, "Do today", 70, 20, function()
+  UI.btnPlan = Button(f, "Do today", BW, 20, function()
     local m = UI.list.multi
     if m and next(m) then
       local plan, all = PlanFor(UI.tab), true
@@ -1460,13 +1466,13 @@ local function BuildFrame()
     if plan[e.key] then plan[e.key] = nil else plan[e.key] = true end
     WM:Refresh()
   end)
-  UI.btnPlan:SetPoint("BOTTOMRIGHT", -314, 12)
-  UI.btnDropAll = Button(f, "Drop all", 70, 20, function()
+  UI.btnPlan:SetPoint("BOTTOMRIGHT", Slot(4), 12)
+  UI.btnDropAll = Button(f, "Drop all", BW, 20, function()
     local plan = PlanFor(UI.tab); for k in pairs(plan) do plan[k] = nil end
     UI.list.multi = false
     WM:Refresh()
   end)
-  UI.btnDropAll:SetPoint("BOTTOMRIGHT", -388, 12)
+  UI.btnDropAll:SetPoint("BOTTOMRIGHT", Slot(5), 12)
   UI.btnDropAll:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Drop all", 1, 0.82, 0)
     GameTooltip:AddLine(UI.tab == 2 and "Removes every crate from today's list." or "Removes every writ from today's list.", 1, 1, 1, true); GameTooltip:Show() end)
   UI.btnDropAll:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1476,26 +1482,26 @@ local function BuildFrame()
   UI.btnList:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Shop list", 1, 0.82, 0)
     GameTooltip:AddLine("Creates an Auctionator shopping list called 'WritMaster' for today's writs and crates: the writ or crate itself if you don't have it, plus the item (or its materials if crafting is cheaper) and the cheapest crate filling. With nothing planned it uses the writs in your bags. It is refreshed automatically when you open the Auction House.", 1, 1, 1, true); GameTooltip:Show() end)
   UI.btnList:HookScript("OnLeave", function() GameTooltip:Hide() end)
-  UI.btnAuto = Button(f, "Auto order", 76, 20, function() WM:AutoRouteOrder() end)
-  UI.btnAuto:SetPoint("BOTTOMRIGHT", -236, 12)
+  UI.btnAuto = Button(f, "Auto order", BW, 20, function() WM:AutoRouteOrder() end)
+  UI.btnAuto:SetPoint("BOTTOMRIGHT", Slot(3), 12)
   UI.btnAuto:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Auto order", 1, 0.82, 0)
     GameTooltip:AddLine("Forgets the order you dragged the stops into and goes back to the shortest route.", 1, 1, 1, true); GameTooltip:Show() end)
   UI.btnAuto:HookScript("OnLeave", function() GameTooltip:Hide() end)
   UI.btnAuto:Hide()
   -- Buy next (only while the Auction House is open): one step of the shopping list per press
-  UI.btnBuy = Button(f, "Buy next", 90, 20, function(_, mouse) if WM.BuyPress then WM.BuyPress(mouse) end end)
+  UI.btnBuy = Button(f, "Buy next", BW, 20, function(_, mouse) if WM.BuyPress then WM.BuyPress(mouse) end end)
   UI.btnBuy:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  UI.btnBuy:SetPoint("BOTTOMRIGHT", -12, 34)
+  UI.btnBuy:SetPoint("BOTTOMRIGHT", Slot(0), 34)
   UI.btnBuy:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Buy next", 1, 0.82, 0)
     GameTooltip:AddLine("Buys today's shopping list one item at a time. Press it again for each step: it finds the item, then Confirm buys it. Ore, leather and other stackables are bought in one go; writs and crates one copy per press.", 1, 1, 1, true)
     GameTooltip:AddLine("Never pays more than the price WritMaster planned with +25%. Right-click: skip this item. You can bind a key in Key Bindings > AddOns.", 0.6, 0.6, 0.6, true)
     GameTooltip:Show() end)
   UI.btnBuy:HookScript("OnLeave", function() GameTooltip:Hide() end)
   UI.buyText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  UI.buyText:SetPoint("RIGHT", UI.btnBuy, "LEFT", -8, 0); UI.buyText:SetWidth(340); UI.buyText:SetJustifyH("RIGHT"); UI.buyText:SetWordWrap(false)
+  UI.buyText:SetPoint("RIGHT", UI.btnBuy, "LEFT", -8, 0); UI.buyText:SetWidth(330); UI.buyText:SetJustifyH("RIGHT"); UI.buyText:SetWordWrap(false)
   UI.btnBuy:Hide(); UI.buyText:Hide()
-  UI.btnRoute = Button(f, "Route", 66, 20, function() WM:RouteButton() end)
-  UI.btnRoute:SetPoint("BOTTOMRIGHT", -12, 12)
+  UI.btnRoute = Button(f, "Route", BW, 20, function() WM:RouteButton() end)
+  UI.btnRoute:SetPoint("BOTTOMRIGHT", Slot(0), 12)
 
   UI.list.onEnter = function(row, item) if UI.tooltipFn then UI.tooltipFn(row, item) end end
   UI.list.onClick = function(item, btn) if UI.clickFn then UI.clickFn(item, btn) end end
@@ -2087,7 +2093,7 @@ function ShowCrates()
   else
     UI.detail1:SetText(fmt("Hand in filled crates to %s, %s. Shift-click crates to plan today (again for more).", col("white", camp.intake), col("gold", camp.where)))
   end
-  UI.detail2:SetText("Sorted by Merchant's Favor per gold. Everything is priced at AH value, even what is already in your bags. Green crates give double Favor.")
+  UI.detail2:SetText("Sorted by Favor per gold (AH value, bags included). Shift-click: plan one more, Shift-right-click: one less. Fill crate fills the crates in your bags.")
   UI.wayTarget = { camp.map, camp.x, camp.y, camp.intake }
   UI.btnWay:SetEnabled(true); UI.btnShop:Show(); UI.btnRoute:Hide(); UI.btnWay:Show()
   UI.btnList:Show(); UI.btnPlan:Show(); UI.btnDropAll:Show(); UI.btnDropAll:SetEnabled(next(PlanFor(UI.tab)) ~= nil); UI.btnPlan.text:SetText("Do today"); UI.btnList.text:SetText(ShopLabel())
@@ -2278,6 +2284,7 @@ local function ShowInfo()
   add(col("gold", "Tips"))
   add("  Route button: your route in the window, next stop in gold, boats included. Click a stop for a waypoint.")
   add("  The next stop is set by itself after each turn-in and when you arrive on the other continent.")
+  add("  At the AH, Buy next buys today's list one item at a time (press, then Confirm). Fill crate fills the crates in your bags, one per press.")
   add("  While a route runs, a small arrow points at the next stop (drag to move, right-click or /writ arrow to turn off).")
   add("  Drag stops in the route to do them in your own order (kept until the daily reset). Auto order or /writ route auto undoes it.")
   add("  Open each profession window once so WritMaster can price crafting from materials.")
@@ -2452,6 +2459,7 @@ local function ShowRoute()
   UI.btnWay:SetEnabled(UI.wayTarget ~= nil); UI.btnWay:Show(); UI.btnRoute:Show()
   UI.btnShop:Hide(); UI.btnList:Hide(); UI.btnPlan:Hide(); UI.btnDropAll:Hide()
   UI.btnAuto:SetShown(manual)
+  if WM.LayoutFooter then WM.LayoutFooter() end
 end
 
 -- Buy next button and its line: only while the Auction House is open.
@@ -2465,6 +2473,19 @@ function WM.UpdateBuyUI()
   UI.btnBuy:SetActive(hot == true or (label == "Buy next" and not none))
   UI.btnBuy:SetEnabled(not none)
   UI.buyText:SetText(line or "")
+end
+
+-- Footer buttons that are shown on this tab sit side by side from the right edge, without gaps.
+-- (On the Crates tab the first slot holds the Fill crate button.)
+function WM.LayoutFooter()
+  if not (UI.btnRoute and WM.FooterSlot) then return end
+  local k = UI.tab == 2 and 1 or 0
+  for _, b in ipairs({ UI.btnRoute, UI.btnShop, UI.btnWay, UI.btnAuto, UI.btnList, UI.btnPlan, UI.btnDropAll }) do
+    if b:IsShown() then
+      b:ClearAllPoints(); b:SetPoint("BOTTOMRIGHT", WM.FooterSlot(k), 12)
+      k = k + 1
+    end
+  end
 end
 
 -- Back to the automatic (shortest) route order.
@@ -2496,6 +2517,7 @@ for i, f in ipairs(TAB_FN) do TAB_FN[i] = function()
   if UI.btnAuto then UI.btnAuto:Hide() end
   f()
   if WM.UpdateFillButton then WM.UpdateFillButton(UI.tab == 2, UI.frame) end
+  WM.LayoutFooter()
 end end
 function WM:ShowTab(i)
   if not UI.frame then return end

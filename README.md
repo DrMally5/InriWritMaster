@@ -34,7 +34,8 @@ Type `/writ` to open it, or click the minimap button.
 - Hold Shift over a row in the WritMaster window to see its full breakdown.
 
 **Merchant's Favor**
-- Crates tab: Waylaid Supplies crates, what they take and the Favor they pay. Shift-click a crate to plan it for today, again to plan more of the same crate.
+- Crates tab: Waylaid Supplies crates, what they take and the Favor they pay. Shift-click a crate to plan it for today, and again to plan several of the same crate (shown as 20x); Shift-right-click takes one off. Shop list and Buy next buy every crate and its fill.
+- **Fill crate:** each press fills the next crate in your bags that you have the materials for, so you can just keep pressing until they're all done. Split stacks (4 + 4 for an 8x fill) are merged into one stack first. Bind it to a key in Key Bindings > AddOns.
 - Vendors tab: all Merchant's Favor items with their cost, the reputation they need and how much more Favor you need.
 
 **Quality of life**
