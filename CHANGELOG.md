@@ -1,5 +1,10 @@
 # Inri's WritMaster
 
+## v1.0.23 (2026-12-09)
+
+- Fixed: after you filled or handed in planned crates, Buy next and the shopping list wanted to buy those crates and their fill again. A planned crate that leaves your bags now comes off today's list (20x Expert Parts becomes 19x after you fill one).
+- The goal planner shows a green + amount when the writs it picks pay more gold than they cost, instead of 0c.
+
 ## v1.0.22 (2026-12-09)
 
 - Completed writs no longer show a cost or "profit" on the Writs tab: their Net cost shows a dash and Rep/gold says "done", since you can't turn them in again.

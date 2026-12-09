@@ -236,6 +236,18 @@ local function ScanBags()
       end
     end
   end
+  -- planned crates that left your bags (filled or handed in) come off today's plan, so Buy next and
+  -- the shopping list don't buy them, or their fill, a second time. Only once the bags have loaded.
+  if WM.bagsReady and WM.AddCrate and WM.cdb and WM.cdb.plan and WM.cdb.plan.c then
+    local seen = WM.crateSeen or {}
+    WM.crateSeen = seen
+    for id in pairs(WM.cdb.plan.c) do
+      local now = WM.owned[id] or 0
+      if seen[id] and now < seen[id] then WM.AddCrate(id, now - seen[id]) end
+      seen[id] = now
+    end
+    for id in pairs(seen) do if not WM.cdb.plan.c[id] then seen[id] = nil end end
+  end
 end
 
 local function PlayerFaction()
@@ -2317,10 +2329,10 @@ local function ShowInfo()
               rep = rep + e.w.r; gold = gold + e.net; n = n + 1
             end
             if rep >= need then
-              add(fmt("  %s: %s rep to go, the %s best-value writs for about %s", col("gold", g[1]), col("white", need), col("white", n), Money(math.max(0, gold))))
+              add(fmt("  %s: %s rep to go, the %s best-value writs for about %s", col("gold", g[1]), col("white", need), col("white", n), NetMoney(gold)))
             else
               add(fmt("  %s: %s rep to go. All %d priced writs left give %s rep (%s), %s short.", col("gold", g[1]), col("white", need), n,
-                col("white", rep), Money(math.max(0, gold)), col("orange", need - rep)))
+                col("white", rep), NetMoney(gold), col("orange", need - rep)))
             end
             shown = shown + 1
           end
@@ -2688,6 +2700,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
       end
     end
   elseif event == "PLAYER_LOGIN" then
+    -- bag contents can still be loading right after login: start tracking used crates a bit later
+    C_Timer.After(5, function() ScanBags(); WM.bagsReady = true; ScanBags() end)
     -- say hello once, not on every login
     if not WM.db.welcomed then
       Print("loaded. Type " .. col("white", "/writ") .. " or click the minimap button to open.")
