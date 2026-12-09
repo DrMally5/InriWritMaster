@@ -331,3 +331,147 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     Done("The AH refused the purchase (probably sold already). Nothing bought. Press Buy next to try again.")
   end
 end)
+
+---------------------------------------------------------------------------
+-- Fill crate: one press = use a Waylaid crate and click its fill stack, like doing it by hand.
+-- A crate takes its fill from ONE stack, so split stacks (4 + 4 for an 8x fill) are merged first.
+-- Filling must be a real click or key press, so this is a secure button: the macro is set up just
+-- before the click (out of combat only).
+---------------------------------------------------------------------------
+local function Stacks(id)
+  local out = {}
+  local getSlots = C_Container and C_Container.GetContainerNumSlots
+  local getInfo = C_Container and C_Container.GetContainerItemInfo
+  if not (getSlots and getInfo) then return out end
+  for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do
+    for slot = 1, getSlots(bag) or 0 do
+      local i = getInfo(bag, slot)
+      if type(i) == "table" and i.itemID == id then
+        out[#out + 1] = { bag = bag, slot = slot, n = i.stackCount or 1, locked = i.isLocked }
+      end
+    end
+  end
+  return out
+end
+
+local function MaxStack(id)
+  local m = C_Item and C_Item.GetItemInfo and select(8, C_Item.GetItemInfo(id))
+  return tonumber(m) or 1000
+end
+
+-- the next crate in your bags that you have the materials for, and the fill to use
+-- (planned fill first, otherwise the option you have the most of)
+local function NextFill()
+  H.ScanBags()
+  local best
+  for _, c in ipairs(WM.CRATES) do
+    if (WM.owned[c.id] or 0) > 0 then
+      local planned = H.EvalCrate and H.EvalCrate(c).opt
+      for _, o in ipairs(c.opts) do
+        local have = WM.owned[o[1]] or 0
+        if have >= o[2] and o[2] <= MaxStack(o[1]) then
+          local score = (planned and planned[1] == o[1]) and 1e9 or have
+          if not best or score > best.score then best = { c = c, o = o, score = score } end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- smallest stack that holds the whole fill, or nil
+local function FillStack(id, need)
+  local pick
+  for _, s in ipairs(Stacks(id)) do
+    if s.n >= need and not s.locked and (not pick or s.n < pick.n) then pick = s end
+  end
+  return pick
+end
+
+-- merge small stacks of id until one holds need; one move at a time (the bags lock while moving)
+local merging
+local function Merge(id, need, name, tries)
+  tries = tries or 0
+  if FillStack(id, need) then merging = nil; H.Print(fmt("%s stacked. Press Fill crate again.", name)); return end
+  if tries > 12 or InCombatLockdown() or (GetCursorInfo and GetCursorInfo()) then merging = nil; return end
+  local st = Stacks(id)
+  table.sort(st, function(a, b) return a.n > b.n end)
+  local max = MaxStack(id)
+  local dst
+  for _, s in ipairs(st) do if s.n < max then dst = s; break end end
+  local src = st[#st]
+  if not dst or not src or src == dst then merging = nil; return end
+  for _, s in ipairs(st) do if s.locked then C_Timer.After(0.3, function() Merge(id, need, name, tries + 1) end) return end end
+  C_Container.PickupContainerItem(src.bag, src.slot)
+  C_Container.PickupContainerItem(dst.bag, dst.slot)
+  if GetCursorInfo and GetCursorInfo() then ClearCursor() end
+  C_Timer.After(0.4, function() Merge(id, need, name, tries + 1) end)
+end
+
+local fill = CreateFrame("Button", "InriWritMasterFillButton", UIParent, "SecureActionButtonTemplate")
+fill:RegisterForClicks("AnyUp", "AnyDown")
+fill:SetAttribute("type", "macro")
+fill:SetAttribute("macrotext", "")
+local function FillPreClick(self, _, down)
+  if InCombatLockdown() then H.Print("Can't fill crates in combat.") return end
+  self:SetAttribute("macrotext", "")
+  -- registered for both down and up (so key bindings work either way); act on one of them only
+  local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+  if (down and true or false) ~= (useDown and true or false) then return end
+  if merging then H.Print("Still stacking, one moment.") return end
+  local f = NextFill()
+  if not f then H.Print("No crate in your bags that you have the materials for.") return end
+  local id, need = f.o[1], f.o[2]
+  local name = (H.ItemName(id) or ("item " .. id))
+  local s = FillStack(id, need)
+  if not s then
+    merging = true
+    H.Print(fmt("Stacking %s into one stack of %d for %s...", name, need, f.c.name))
+    Merge(id, need, name)
+    return
+  end
+  self:SetAttribute("macrotext", fmt("/use item:%d\n/use %d %d", f.c.id, s.bag, s.slot))
+  H.Print(fmt("Filling %s with %d x %s.", f.c.name, need, name))
+end
+fill:SetScript("PreClick", FillPreClick)
+_G["BINDING_NAME_CLICK InriWritMasterFillButton:LeftButton"] = "Fill crate"
+
+-- a visible Fill crate button over the Crates tab footer; secure frames can only move out of combat
+function WM.UpdateFillButton(show, anchor)
+  if InCombatLockdown() then WM.fillPending = { show, anchor } return end
+  local b = WM.fillButton
+  if show and not b then
+    b = CreateFrame("Button", "InriWritMasterFillCrateButton", UIParent, "SecureActionButtonTemplate, BackdropTemplate")
+    b:SetSize(80, 20)
+    b:SetFrameStrata("HIGH"); b:SetFrameLevel(50)
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("type", "macro")
+    b:SetAttribute("macrotext", "")
+    b:SetScript("PreClick", FillPreClick)
+    if b.SetBackdrop then
+      b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+      b:SetBackdropColor(0.18, 0.15, 0.08, 1); b:SetBackdropBorderColor(0.83, 0.69, 0.22, 1)
+    end
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.text:SetPoint("CENTER"); b.text:SetText("Fill crate"); b.text:SetTextColor(1, 0.82, 0.25)
+    b:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Fill crate", 1, 0.82, 0)
+      GameTooltip:AddLine("Fills the next crate in your bags that you have the materials for: one crate per press. Split stacks are merged first (press again after). Not in combat. Bind a key in Key Bindings > AddOns.", 1, 1, 1, true); GameTooltip:Show() end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    WM.fillButton = b
+  end
+  if not b then return end
+  if show and anchor then
+    b:ClearAllPoints(); b:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", -12, 12)
+    local s1, s2 = anchor:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    if s1 and s2 and s2 > 0 then b:SetScale(s1 / s2) end
+    b:Show()
+  else
+    b:Hide()
+  end
+end
+local fev = CreateFrame("Frame")
+fev:RegisterEvent("PLAYER_REGEN_ENABLED")
+fev:SetScript("OnEvent", function()
+  local p = WM.fillPending
+  if p then WM.fillPending = nil; WM.UpdateFillButton(p[1], p[2]) end
+end)

@@ -1500,6 +1500,7 @@ local function BuildFrame()
   UI.list.onEnter = function(row, item) if UI.tooltipFn then UI.tooltipFn(row, item) end end
   UI.list.onClick = function(item, btn) if UI.clickFn then UI.clickFn(item, btn) end end
 
+  f:HookScript("OnHide", function() if WM.UpdateFillButton then WM.UpdateFillButton(false) end end)
   f:SetScript("OnShow", function()
     ScanBags()
     local ok, err = pcall(LearnFromQuestLog)
@@ -2494,6 +2495,7 @@ for i, f in ipairs(TAB_FN) do TAB_FN[i] = function()
   if UI.list then UI.list.drag = nil end
   if UI.btnAuto then UI.btnAuto:Hide() end
   f()
+  if WM.UpdateFillButton then WM.UpdateFillButton(UI.tab == 2, UI.frame) end
 end end
 function WM:ShowTab(i)
   if not UI.frame then return end
