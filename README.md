@@ -19,7 +19,7 @@ Type `/writ` to open it, or click the minimap button.
 **Customers and routes**
 - Customer name and coordinates for every known writ, with a waypoint on right-click (TomTom if installed, otherwise the built-in map pin).
 - The **Route** button shows a delivery route for the writs in your bags right in the window (`/writ route` prints it in chat).
-- The route takes the shortest order it can find, including the boat or zeppelin to the other continent, and after each turn-in it sets a waypoint to the next stop by itself. Writs whose item isn't in your bags are left out, and you can Alt-click a writ in the list to skip it until the daily reset.
+- The route takes the shortest order it can find, including the boat or zeppelin to the other continent, and after each turn-in it sets a waypoint to the next stop by itself. Writs whose item isn't in your bags are left out, and you can Alt-click a writ in the list to skip it until the daily reset. Want a different order? Drag the stops in the route; **Auto order** puts it back.
 - Customers for all Journeyman and Expert writs and 38 of 45 Artisan writs are built in. The game doesn't mark most writ customers on the map, so WritMaster also remembers each new customer on your account the first time you turn that writ in.
 
 **Plan your day**
@@ -46,6 +46,7 @@ Type `/writ` to open it, or click the minimap button.
 | --- | --- |
 | `/writ` | Open or close the window |
 | `/writ route` | Delivery route for writs in your bags |
+| `/writ route auto` | Back to the automatic route order after dragging stops |
 | `/writ list` | Build the Auctionator shopping list |
 | `/writ clear` | Clear today's plan |
 | `/writ mm` | Show or hide the minimap button |

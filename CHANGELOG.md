@@ -2,6 +2,7 @@
 
 ## v1.0.17 (unreleased)
 
+- Drag stops in the route to do them in your own order, for example two Swamp of Sorrows customers before Blasted Lands. Your order is kept until the daily reset, the next-stop waypoint and the automatic next stop after each turn-in follow it, and the boat or zeppelin rows move with it. New stops are added after yours. Press **Auto order** (or type `/writ route auto`) to go back to the shortest route.
 - The footer's "Today" line now counts only the writs still left. When everything on today's list is turned in, it says so with the rep you earned, instead of "0 rep for about 0c".
 
 ## v1.0.16 (2026-12-06)

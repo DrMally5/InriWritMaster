@@ -288,6 +288,23 @@ function WM.ToggleRouteSkip(q)
   return true
 end
 
+-- Manual route order: the player dragged stops into their own order. Kept per character until the
+-- next daily reset, as a list of stop keys (customer name .. map). New stops go after the saved ones.
+local function RouteOrder()
+  local o = WM.cdb and WM.cdb.routeOrder
+  if type(o) ~= "table" or type(o.keys) ~= "table" then return nil end
+  if (o.exp or 0) <= Now() or #o.keys == 0 then WM.cdb.routeOrder = nil; return nil end
+  return o.keys
+end
+WM.RouteOrder = RouteOrder
+function WM.SetRouteOrder(keys)
+  if not WM.cdb then return end
+  if not keys then WM.cdb.routeOrder = nil; return end
+  local sec = GetQuestResetTime and GetQuestResetTime()
+  if not sec or sec <= 0 then sec = 86400 end
+  WM.cdb.routeOrder = { exp = Now() + sec, keys = keys }
+end
+
 -- Today's plan: writs picked for this daily reset (per character)
 local function PlanKey()
   local sec
@@ -554,6 +571,55 @@ local function TourPath(start, stops, finish)
   return out, len
 end
 
+-- Route row for boarding transport t (one direction of WM.TRANSPORTS) towards continent toCont.
+local function DockRow(t, toCont)
+  local d = t.from
+  return { dock = true, name = fmt("%s to %s", t.kind, t.to[4]), kind = t.kind,
+    to = t.to[4] .. (t.via and (" (via " .. t.via .. ")") or ""), from = d[4],
+    map = d[1], x = d[2], y = d[3], toCont = toCont, items = {} }
+end
+
+-- Best boat/zeppelin from continent ca to cb for going from point a to point b (shortest walk to and from the docks).
+local function BestDock(ca, cb, a, b)
+  local best, bestLen
+  local faction = PlayerFaction()
+  for _, t in ipairs(WM.TRANSPORTS or {}) do
+    if not t.f or t.f == faction then
+      local c1, ax, ay = WorldPos(t.from[1], t.from[2], t.from[3])
+      local c2, bx, by = WorldPos(t.to[1], t.to[2], t.to[3])
+      if c1 == ca and c2 == cb then
+        local len = Dist(a, { wx = ax, wy = ay }) + Dist({ wx = bx, wy = by }, b)
+        if not bestLen or len < bestLen then best, bestLen = t, len end
+      end
+    end
+  end
+  return best and DockRow(best, cb)
+end
+
+-- Puts the stops of an automatic route into the player's saved order, then adds a boat/zeppelin row
+-- wherever that order changes continent.
+local function ApplyManualOrder(auto, man, cont, cx, cy)
+  local byKey, stops, used = {}, {}, {}
+  for _, s in ipairs(auto) do if not s.dock then byKey[s.key] = s end end
+  for _, k in ipairs(man) do
+    local s = byKey[k]
+    if s and not used[k] then used[k] = true; stops[#stops + 1] = s end
+  end
+  for _, s in ipairs(auto) do if not s.dock and not used[s.key] then stops[#stops + 1] = s end end
+  if not cont then return stops end
+  local out, curCont, cur = {}, cont, { wx = cx, wy = cy }
+  for _, s in ipairs(stops) do
+    if s.cont and s.cont ~= curCont then
+      local d = BestDock(curCont, s.cont, cur, s)
+      if d then out[#out + 1] = d end
+      curCont = s.cont
+    end
+    out[#out + 1] = s
+    if s.wx then cur = s end
+  end
+  return out
+end
+
 -- Works out the delivery route for the writs in your bags.
 -- justDone: quest ID that was just turned in (the quest log may not show it as completed yet).
 function WM:BuildRoute(justDone)
@@ -570,7 +636,7 @@ function WM:BuildRoute(justDone)
         local name, map, x, y = Customer(w)
         if map then
           local key = name .. map
-          stops[key] = stops[key] or { name = name, map = map, x = x, y = y, items = {} }
+          stops[key] = stops[key] or { key = key, name = name, map = map, x = x, y = y, items = {} }
           table.insert(stops[key].items, w)
         else
           unknown[#unknown + 1] = w
@@ -618,10 +684,7 @@ function WM:BuildRoute(justDone)
       end
       if best then
         add(best.p1)
-        local d = best.from.dock
-        ordered[#ordered + 1] = { dock = true, name = fmt("%s to %s", best.t.kind, best.to.dock[4]), kind = best.t.kind,
-          to = best.to.dock[4] .. (best.t.via and (" (via " .. best.t.via .. ")") or ""), from = d[4],
-          map = d[1], x = d[2], y = d[3], toCont = otherCont, items = {} }
+        ordered[#ordered + 1] = DockRow(best.t, otherCont)
         add(best.p2)
       else
         add((TourPath(start, here)))
@@ -632,6 +695,11 @@ function WM:BuildRoute(justDone)
   else
     table.sort(list, function(a, b) return (ZoneName(a.map) or "") < (ZoneName(b.map) or "") end)
     ordered = list
+  end
+  local man = RouteOrder()
+  if man then
+    ordered = ApplyManualOrder(ordered, man, cont, cx, cy)
+    if #ordered == 0 then WM.SetRouteOrder(nil) end
   end
   local deliveries = 0
   for _, s in ipairs(ordered) do if not s.dock then deliveries = deliveries + 1 end end
@@ -939,7 +1007,14 @@ local function CreateList(parent, top, bottom)
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     r.cells = {}
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    r:SetScript("OnClick", function(self, btn) if self.item and L.onClick then L.onClick(self.item, btn) end end)
+    r:SetScript("OnClick", function(self, btn)
+      if L.dragEnded and GetTime() - L.dragEnded < 0.25 then return end   -- mouse-up that ended a drag
+      if self.item and L.onClick then L.onClick(self.item, btn) end
+    end)
+    -- drag to reorder (only where the view sets L.drag = { can = fn(item), pos = fn(item, upperHalf), drop = fn(item, pos) })
+    r:RegisterForDrag("LeftButton")
+    r:SetScript("OnDragStart", function(self) L:StartDrag(self) end)
+    r:SetScript("OnDragStop", function() L:EndDrag() end)
     r:SetScript("OnEnter", function(self)
       L.hoverRow = self
       local st = WM.db and WM.db.settings
@@ -949,6 +1024,51 @@ local function CreateList(parent, top, bottom)
     r:SetScript("OnLeave", function() L.hoverRow = nil; GameTooltip:Hide() end)
     L.rows[i] = r
   end
+  -- drag and drop: a gold line shows where the dragged row will land
+  L.dragMark = L:CreateTexture(nil, "OVERLAY")
+  L.dragMark:SetHeight(2); L.dragMark:SetColorTexture(1, 0.82, 0, 1); L.dragMark:Hide()
+  function L:StartDrag(row)
+    local d = self.drag
+    if not (d and row.item and d.can(row.item)) then return end
+    self.dragSrc, self.dragPos = row.item, nil
+    self.selected = row.item.key
+    GameTooltip:Hide()
+    self:Render()
+    self:SetScript("OnUpdate", self.DragUpdate)
+  end
+  function L.DragUpdate(self)
+    local d, pos, row, top = self.drag, nil, nil, nil
+    if d and self.dragSrc then
+      for _, r in ipairs(self.rows) do
+        if r:IsShown() and r.item and r:IsMouseOver() then row = r; break end
+      end
+      if row then
+        local _, cy = GetCursorPosition()
+        cy = cy / (row:GetEffectiveScale() or 1)
+        local t, b = row:GetTop(), row:GetBottom()
+        pos, top = d.pos(row.item, t and b and cy > (t + b) / 2)
+      end
+    end
+    self.dragPos = pos
+    if pos then
+      self.dragMark:ClearAllPoints()
+      self.dragMark:SetPoint("LEFT", row, top and "TOPLEFT" or "BOTTOMLEFT", 0, 0)
+      self.dragMark:SetPoint("RIGHT", row, top and "TOPRIGHT" or "BOTTOMRIGHT", 0, 0)
+      self.dragMark:Show()
+    else
+      self.dragMark:Hide()
+    end
+  end
+  function L:EndDrag()
+    self:SetScript("OnUpdate", nil)
+    self.dragMark:Hide()
+    local src, pos, d = self.dragSrc, self.dragPos, self.drag
+    self.dragSrc, self.dragPos = nil, nil
+    if not src then return end
+    self.dragEnded = GetTime()
+    if pos and d then d.drop(src, pos) end
+  end
+
   -- Shift pressed/released while hovering a row: show/hide its tooltip
   L:RegisterEvent("MODIFIER_STATE_CHANGED")
   L:SetScript("OnEvent", function(_, _, key, down)
@@ -1248,6 +1368,12 @@ local function BuildFrame()
   UI.btnList:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Shop list", 1, 0.82, 0)
     GameTooltip:AddLine("Creates an Auctionator shopping list called 'WritMaster' for today's writs and crates: the writ or crate itself if you don't have it, plus the item (or its materials if crafting is cheaper) and the cheapest crate filling. With nothing planned it uses the writs in your bags. It is refreshed automatically when you open the Auction House.", 1, 1, 1, true); GameTooltip:Show() end)
   UI.btnList:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  UI.btnAuto = Button(f, "Auto order", 76, 20, function() WM:AutoRouteOrder() end)
+  UI.btnAuto:SetPoint("BOTTOMRIGHT", -236, 12)
+  UI.btnAuto:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Auto order", 1, 0.82, 0)
+    GameTooltip:AddLine("Forgets the order you dragged the stops into and goes back to the shortest route.", 1, 1, 1, true); GameTooltip:Show() end)
+  UI.btnAuto:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  UI.btnAuto:Hide()
   UI.btnRoute = Button(f, "Route", 66, 20, function() WM:RouteButton() end)
   UI.btnRoute:SetPoint("BOTTOMRIGHT", -12, 12)
 
@@ -2026,6 +2152,7 @@ local function ShowInfo()
   add(col("gold", "Tips"))
   add("  Route button: your route in the window, next stop in gold, boats included. Click a stop for a waypoint.")
   add("  The next stop is set by itself after each turn-in and when you arrive on the other continent.")
+  add("  Drag stops in the route to do them in your own order (kept until the daily reset). Auto order or /writ route auto undoes it.")
   add("  Open each profession window once so WritMaster can price crafting from materials.")
   add("  Customers for writs marked 'unknown' are saved automatically the first time you turn one in.")
   add("  Run an Auctionator full scan (or browse the AH) to refresh prices.")
@@ -2082,16 +2209,18 @@ local function ShowRoute()
     add({ kind = "done", map = g.d.map, x = g.d.x, y = g.d.y, name = g.d.name, cells = { TEX_READY, col("grey", g.d.name),
       col("grey", ZoneName(g.d.map) or ""), "", col("grey", "delivered: " .. RouteItems(g.items, "grey")), dim = true } })
   end
-  local n, firstStop = 0, true
+  local n, firstStop, stopKeys = 0, true, {}
+  local manual = WM.RouteOrder() ~= nil
   for _, st in ipairs(R.ordered) do
     if st.dock then
-      add({ kind = "dock", map = st.map, x = st.x, y = st.y, name = st.name, cells = { col("orange", ">"),
+      add({ kind = "dock", si = n + 1, map = st.map, x = st.x, y = st.y, name = st.name, cells = { col("orange", ">"),
         col("orange", "Take the " .. st.kind:lower() .. " to " .. st.to), col("gold", ZoneName(st.map) or "?"),
         col("white", fmt("%.1f, %.1f", st.x, st.y)), col("grey", "board at " .. st.from), planned = firstStop } })
     else
       n = n + 1
+      stopKeys[n] = st.key
       local icon = st.items[1] and ItemIcon(st.items[1].i)
-      add({ kind = "stop", map = st.map, x = st.x, y = st.y, name = st.name, items = st.items, cells = { col(firstStop and "gold" or "white", n),
+      add({ kind = "stop", si = n, skey = st.key, map = st.map, x = st.x, y = st.y, name = st.name, items = st.items, cells = { col(firstStop and "gold" or "white", n),
         col("white", st.name), col("gold", ZoneName(st.map) or "?"), col("white", fmt("%.1f, %.1f", st.x, st.y)),
         RouteItems(st.items, "green"), icon = icon, planned = firstStop } })
     end
@@ -2120,7 +2249,7 @@ local function ShowRoute()
     if r.kind == "stop" then
       GameTooltip:AddLine(r.name, 1, 0.82, 0)
       for _, w in ipairs(r.items) do GameTooltip:AddLine((ItemName(w.i) or w.i) .. ((w.n or 1) > 1 and (" x" .. w.n) or ""), 1, 1, 1) end
-      GameTooltip:AddLine(col("grey", "Click: waypoint  " .. SEP .. "  Alt-click: skip in route"), 1, 1, 1, true)
+      GameTooltip:AddLine(col("grey", "Click: waypoint  " .. SEP .. "  Drag: change the order  " .. SEP .. "  Alt-click: skip in route"), 1, 1, 1, true)
     elseif r.kind == "dock" then
       GameTooltip:AddLine(r.name, 1, 0.82, 0)
       GameTooltip:AddLine("The route continues by itself when you arrive.", 1, 1, 1, true)
@@ -2133,6 +2262,35 @@ local function ShowRoute()
     else return end
     GameTooltip:Show()
   end
+  -- drag a stop above or below another one; the order is kept until the daily reset
+  UI.list.drag = {
+    can = function(r) return r.kind == "stop" and n > 1 end,
+    pos = function(r, upper)
+      if r.kind == "stop" then
+        if upper then return r.si, true end
+        return r.si + 1, false
+      elseif r.kind == "dock" then
+        return r.si, false
+      end
+    end,
+    drop = function(r, pos)
+      local from = r.si
+      if pos == from or pos == from + 1 then return end
+      local keys = {}
+      for i, k in ipairs(stopKeys) do keys[i] = k end
+      local k = table.remove(keys, from)
+      if pos > from then pos = pos - 1 end
+      table.insert(keys, pos, k)
+      local oldFirst = R.ordered[1]
+      if not manual then Print("Route order changed. It is kept until the daily reset; press " .. col("gold", "Auto order") .. " to go back.") end
+      WM.SetRouteOrder(keys)
+      UI.list.selected = nil
+      ShowRoute()
+      local t = UI.wayTarget
+      local first = WM.lastRoute and WM.lastRoute.ordered[1]
+      if t and first ~= oldFirst then WM:Waypoint(t[1], t[2], t[3], t[4], true) end
+    end,
+  }
   UI.clickFn = function(r, btn)
     if IsAltKeyDown and IsAltKeyDown() then
       local list = r.items or (r.w and { r.w })
@@ -2162,9 +2320,22 @@ local function ShowRoute()
     UI.detail1:SetText(col("gold", "Route: ") .. col("grey", "nothing ready to deliver."))
     UI.wayTarget = nil
   end
-  UI.detail2:SetText("Click a stop for a waypoint. Alt-click to skip a writ. The next stop is set after each turn-in.")
+  UI.detail2:SetText(manual and "Your own order (until the daily reset). Drag stops to change it, Auto order to undo."
+    or "Click a stop for a waypoint. Drag stops to change the order. Alt-click to skip a writ.")
   UI.btnWay:SetEnabled(UI.wayTarget ~= nil); UI.btnWay:Show(); UI.btnRoute:Show()
   UI.btnShop:Hide(); UI.btnList:Hide(); UI.btnPlan:Hide(); UI.btnDropAll:Hide()
+  UI.btnAuto:SetShown(manual)
+end
+
+-- Back to the automatic (shortest) route order.
+function WM:AutoRouteOrder()
+  WM.SetRouteOrder(nil)
+  Print("Route back to the automatic order.")
+  if UI.frame and UI.frame:IsShown() and UI.tab == 5 then
+    ShowRoute()
+    local t = UI.wayTarget
+    if t then WM:Waypoint(t[1], t[2], t[3], t[4], true) end
+  end
 end
 
 -- Route button in the window: show the route (and point at the first stop), or go back to the writs.
@@ -2179,7 +2350,12 @@ end
 -- Tab switching / refresh
 ---------------------------------------------------------------------------
 local TAB_FN = { ShowWrits, ShowCrates, ShowVendors, ShowInfo, ShowRoute }
-for i, f in ipairs(TAB_FN) do TAB_FN[i] = function() UpdatePriceStale(); f() end end
+for i, f in ipairs(TAB_FN) do TAB_FN[i] = function()
+  UpdatePriceStale()
+  if UI.list then UI.list.drag = nil end
+  if UI.btnAuto then UI.btnAuto:Hide() end
+  f()
+end end
 function WM:ShowTab(i)
   if not UI.frame then return end
   UI.tab = i
@@ -2350,6 +2526,7 @@ SLASH_INRIWRITMASTER3 = "/iwm"
 SlashCmdList.INRIWRITMASTER = function(msg)
   msg = strlower(strtrim(msg or ""))
   if msg == "route" then WM:Route()
+  elseif msg == "route auto" or msg == "route reset" then WM:AutoRouteOrder()
   elseif msg == "scan" then ScanBags(); wipe(priceCache); Print("Bags rescanned."); WM:Refresh()
   elseif msg == "reset" then WM.db.pos = nil; if UI.frame then UI.frame:ClearAllPoints(); UI.frame:SetPoint("CENTER") end
   elseif msg == "forget" then wipe(WM.db.learned); Print("Learned customer locations cleared.")
@@ -2383,7 +2560,7 @@ SlashCmdList.INRIWRITMASTER = function(msg)
     else WM.SetScale(n / 100); Print(fmt("Window size %d%%.", floor(WM.db.settings.scale * 100 + 0.5))) end
   elseif msg == "mm" or msg == "minimap" then WM.db.settings.minimap = not WM.db.settings.minimap; if WM.UpdateMinimap then WM.UpdateMinimap() end
   elseif msg == "help" then
-    Print("/writ, /writ route, /writ list, /writ clear, /writ mm, /writ scale, /writ prices, /writ scan, /writ vendor, /writ reset, /writ forget")
+    Print("/writ, /writ route, /writ route auto, /writ list, /writ clear, /writ mm, /writ scale, /writ prices, /writ scan, /writ vendor, /writ reset, /writ forget")
   else
     local ok, err = xpcall(function() WM:Toggle() end, function(e) return tostring(e) .. "\n" .. (debugstack and debugstack(2, 6, 0) or "") end)
     if not ok then Print(col("red", "error opening window:") .. " " .. tostring(err)) end
