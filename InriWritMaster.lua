@@ -120,6 +120,13 @@ local function Money(c, short)
   end
   return fmt("%s%s", col("white", cp), col("ffb87333", "c"))
 end
+-- net cost after the writ's gold reward: a cost as usual, or a green "+" amount when the gold back is bigger
+local function NetMoney(c, short)
+  if not c then return col("grey", "—") end
+  if c <= 0 then return col("green", "+") .. Money(-c, short) end
+  return Money(c, short)
+end
+WM.NetMoney = NetMoney
 
 ---------------------------------------------------------------------------
 -- Auctionator pricing (nil-safe)
@@ -260,7 +267,7 @@ local function GetFavor()
   return nil
 end
 
-local function IsDoneToday(q)
+local function IsCompleted(q)
   if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
     local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, q)
     return ok and v
@@ -345,8 +352,25 @@ function WM.AddCrate(id, d)
 end
 function WM.TogglePlan(q)
   local p = WM.Plan()
+  if not p[q] and IsCompleted(q) then
+    Print("You already completed that writ. Writs can only be turned in once.")
+    return nil
+  end
   if p[q] then p[q] = nil else p[q] = true end
   return p[q]
+end
+-- writs completed for good (one-time quests): done, total for this faction, rep still to earn, per-tier counts
+function WM.CompletedCount()
+  local faction = PlayerFaction()
+  local done, total, left = 0, 0, 0
+  local per = { J = { done = 0, total = 0 }, E = { done = 0, total = 0 }, A = { done = 0, total = 0 } }
+  for _, w in ipairs(WM.WRITS) do
+    if not (w.ao and faction == "Horde") then
+      total = total + 1; per[w.t].total = per[w.t].total + 1
+      if IsCompleted(w.q) then done = done + 1; per[w.t].done = per[w.t].done + 1 else left = left + w.r end
+    end
+  end
+  return done, total, left, per
 end
 function WM.PlanCount() local n = 0 for _ in pairs(WM.Plan()) do n = n + 1 end return n end
 function WM.CratePlanCount() local n = 0 for id in pairs(WM.CratePlan()) do n = n + WM.CrateCount(id) end return n end
@@ -420,12 +444,29 @@ local function EvalWrit(w)
   elseif e.itemCost or e.writCost then
     e.total, e.complete = (e.itemCost or 0) + (e.writCost or 0), false
   end
+  -- the writ pays gold back ("up to", so this is the best case): rep per gold is on the net cost
+  e.reward = WM.WRIT_GOLD[w.t] or 0
   if e.total then
-    e.cpr = e.total / w.r                                -- copper per 1 rep
-    e.eff = e.total > 0 and (w.r / (e.total / GOLD)) or huge   -- rep per gold
+    e.net = e.total - e.reward
+    e.cpr = e.net / w.r                                  -- copper per 1 rep (net)
+    e.eff = e.net > 0 and (w.r / (e.net / GOLD)) or huge -- rep per gold (net)
   end
-  e.done = IsDoneToday(w.q)
+  e.done = IsCompleted(w.q)
   return e
+end
+
+-- writs still open whose gold reward beats the writ + item at current prices: count, total profit, list
+function WM.ProfitCount()
+  local faction = PlayerFaction()
+  local n, gold, list = 0, 0, {}
+  for _, w in ipairs(WM.WRITS) do
+    if not (w.ao and faction == "Horde") and not IsCompleted(w.q) then
+      local e = EvalWrit(w)
+      if e.complete and e.net and e.net < 0 then n = n + 1; gold = gold - e.net; list[#list + 1] = e end
+    end
+  end
+  table.sort(list, function(a, b) return a.net < b.net end)
+  return n, gold, list
 end
 
 -- professions the character knows, as writ profession codes
@@ -470,7 +511,7 @@ local function WritRows()
   for _, w in ipairs(WM.WRITS) do
     if not (w.ao and faction == "Horde") then
       local e = EvalWrit(w)
-      if e.complete and e.eff and e.eff ~= huge then effs[#effs + 1] = e.eff end
+      if e.complete and e.eff and e.eff ~= huge and not e.done then effs[#effs + 1] = e.eff end
       local profOK = prof == "ALL" or (prof == "MINE" and (nMine == 0 or mine[w.p])) or prof == w.p
       if profOK and (s.tier == "ALL" or s.tier == w.t) then
         if (not s.ownedOnly or e.owned) and (not s.hideDone or not e.done) and (not s.planOnly or WM.Plan()[w.q]) then
@@ -498,7 +539,7 @@ local function WritRows()
       if ra ~= rb then return ra < rb end
       if a.cpr and b.cpr and a.cpr ~= b.cpr then
         if key == "eff" then return (a.cpr < b.cpr) ~= asc end
-        return (a.total < b.total) ~= (not asc)
+        return (a.net < b.net) ~= (not asc)
       end
     elseif key == "name" then
       local na, nb = ItemName(a.w.i) or "", ItemName(b.w.i) or ""
@@ -736,7 +777,7 @@ function WM:BuildRoute(justDone)
   ScanBags()
   local stops, unknown, needItem, skippedList = {}, {}, {}, {}
   for _, w in ipairs(WM.WRITS) do
-    if (WM.owned[w.w] or 0) > 0 and not IsDoneToday(w.q) and w.q ~= justDone then
+    if (WM.owned[w.w] or 0) > 0 and not IsCompleted(w.q) and w.q ~= justDone then
       if RouteSkipped(w.q) then
         skippedList[#skippedList + 1] = w
       elseif (WM.owned[w.i] or 0) < (w.n or 1) then
@@ -1464,12 +1505,15 @@ local function BuildFrame()
     if m and next(m) then
       local plan, all = PlanFor(UI.tab), true
       for q in pairs(m) do if not plan[q] then all = false end end
-      for q in pairs(m) do plan[q] = (not all) or nil end
+      for q in pairs(m) do plan[q] = ((not all) and not (UI.tab == 1 and IsCompleted(q))) or nil end
       WM:Refresh(); return
     end
     local e = UI.selected
     if not (e and e.key) then Print("Select a row first (Ctrl-click to pick several, or Shift-click rows).") return end
     local plan = PlanFor(UI.tab)
+    if UI.tab == 1 and not plan[e.key] and IsCompleted(e.key) then
+      Print("You already completed that writ. Writs can only be turned in once.") return
+    end
     if plan[e.key] then plan[e.key] = nil else plan[e.key] = true end
     WM:Refresh()
   end)
@@ -1617,7 +1661,7 @@ local function UpdateHeader()
   local pn, prep, pcost, ready, need, buy = 0, 0, 0, 0, 0, 0
   for q in pairs(WM.Plan()) do
     local w = WM.byQuest[q]
-    if w and not IsDoneToday(q) then
+    if w and not IsCompleted(q) then
       local e = EvalWrit(w)
       pn = pn + 1; prep = prep + w.r
       if (WM.owned[w.w] or 0) > 0 then
@@ -1669,7 +1713,7 @@ local WRIT_COLS = {
   { title = "Rep", w = 36, j = "RIGHT" },
   { title = "Writ", w = 76, j = "RIGHT", dim = true, price = true },
   { title = "Item", w = 82, j = "RIGHT", dim = true, price = true },
-  { title = "Total", w = 82, j = "RIGHT", sort = "total", price = true },
+  { title = "Net cost", w = 82, j = "RIGHT", sort = "total", price = true },
   { title = "Rep/gold", w = 70, j = "RIGHT", sort = "eff", price = true },
   { title = "Customer zone", w = 168, sort = "zone" },
 }
@@ -1701,7 +1745,7 @@ local function WritCells(e)
     elseif WM.Plan()[w.q] then status = "|TInterface\\MoneyFrame\\UI-GoldIcon:11|t" end
   end
   local eff
-  if e.eff == huge then eff = col("green", "free")
+  if e.eff == huge then eff = col("green", "profit")
   elseif e.eff then
     local c = "grey"
     if e.complete and e.pct then
@@ -1722,7 +1766,7 @@ local function WritCells(e)
     col("white", w.r),
     Money(e.writCost, true) .. SrcTag(e.writSrc),
     Money(e.itemCost, true) .. SrcTag(e.itemSrc),
-    e.complete and Money(e.total, true) or (e.total and (Money(e.total, true) .. col("grey", "*")) or col("grey", "—")),
+    e.complete and NetMoney(e.net, true) or (e.total and (NetMoney(e.net, true) .. col("grey", "*")) or col("grey", "—")),
     eff,
     zone,
     icon = ItemIcon(w.i),
@@ -1741,6 +1785,11 @@ local function WritTooltip(row, e)
   local named, sealed = AHPrice(w.w), AHPrice(WM.SEALED[w.t])
   GameTooltip:AddDoubleLine(col("grey", "  named writ on AH"), Money(named))
   GameTooltip:AddDoubleLine(col("grey", "  sealed " .. WM.TIER_NAME[w.t] .. "'s writ"), Money(sealed))
+  if e.done then GameTooltip:AddLine(col("red", "Already completed, can't turn in again.")) end
+  local lvl = WM.TIER_LEVEL[w.t]
+  if lvl and UnitLevel and (UnitLevel("player") or 0) < lvl then
+    GameTooltip:AddLine(col("orange", fmt("Needs level %d to accept.", lvl)))
+  end
   GameTooltip:AddDoubleLine("Item cost", Money(e.itemCost) .. " " .. col("grey", e.itemSrc or "no data"))
   GameTooltip:AddDoubleLine(col("grey", "  buy on AH"), Money(e.ahTotal))
   if e.parts then
@@ -1751,6 +1800,12 @@ local function WritTooltip(row, e)
   else
     GameTooltip:AddLine(col("grey", "  open your profession window once to price crafting"), 1, 1, 1, true)
   end
+  if e.total then
+    GameTooltip:AddDoubleLine("Gold reward", "-" .. Money(e.reward) .. col("grey", " up to"))
+    GameTooltip:AddDoubleLine("Total cost", Money(e.total))
+    if e.net <= 0 then GameTooltip:AddDoubleLine(col("green", "Profit"), col("green", "+") .. Money(-e.net) .. col("grey", " if you get the full reward"))
+    else GameTooltip:AddDoubleLine("Net cost", Money(e.net)) end
+  end
   local age = AHAge(w.i)
   if age then GameTooltip:AddLine(col("grey", age == 0 and "AH price seen today" or age == 1 and "AH price seen yesterday" or fmt("AH price is %d days old", age))) end
   local cname, map, x, y, learned = Customer(w)
@@ -1759,7 +1814,6 @@ local function WritTooltip(row, e)
   else
     GameTooltip:AddLine(col("orange", "Customer unknown: it is recorded automatically when you turn this writ in."), 1, 1, 1, true)
   end
-  if e.done then GameTooltip:AddLine(col("grey", "Already turned in today.")) end
   if WM.Plan()[w.q] then GameTooltip:AddLine(col("gold", "On today's list")) end
   if e.owned and not e.done then
     if RouteSkipped(w.q) then GameTooltip:AddLine(col("orange", "Left out of the route until the daily reset."))
@@ -1834,7 +1888,7 @@ local function ShowWrits()
     AddFilter(t[2], 52, function() s.tier = t[1]; ShowWrits() end, s.tier == t[1])
   end
   AddFilter("Owned", 52, function() s.ownedOnly = not s.ownedOnly; ShowWrits() end, s.ownedOnly, "Only writs that are in your bags.")
-  AddFilter("Hide done", 64, function() s.hideDone = not s.hideDone; ShowWrits() end, s.hideDone, "Hide writs already turned in today.")
+  AddFilter("Hide done", 64, function() s.hideDone = not s.hideDone; ShowWrits() end, s.hideDone, "Hide writs you already completed. Each writ can only be turned in once.")
   AddFilter("Today", 50, function() s.planOnly = not s.planOnly; ShowWrits() end, s.planOnly,
     "Only the writs you picked for today (Shift-click a row or use the Do today button).")
   AddFilter("Craft", 46, function() s.craftOnly = not s.craftOnly; ShowWrits() end, s.craftOnly,
@@ -1883,10 +1937,14 @@ local function ShowWrits()
   UI.btnRoute:Show(); UI.btnShop:Show(); UI.btnWay:Show(); UI.btnList:Show(); UI.btnPlan:Show(); UI.btnDropAll:Show(); UI.btnDropAll:SetEnabled(next(PlanFor(UI.tab)) ~= nil); UI.btnPlan.text:SetText("Do today")
   UI.btnList.text:SetText(ShopLabel())
   if not UI.selected or not UI.selected.w then
-    local own, done = 0, 0
+    local own = 0
     for _, w in ipairs(WM.WRITS) do
-      if (WM.owned[w.w] or 0) > 0 then own = own + 1; if IsDoneToday(w.q) then done = done + 1 end end
+      if (WM.owned[w.w] or 0) > 0 and not IsCompleted(w.q) then own = own + 1 end
     end
+    local cdone, ctotal, repLeft = WM.CompletedCount()
+    local progress = fmt("%s %d / %d writs, %s rep left to earn", col("gold", "Completed:"), cdone, ctotal, col("white", repLeft))
+    local pn, pg = WM.ProfitCount()
+    if pn > 0 then progress = progress .. fmt(". %s %d writs (+%s)", col("green", "Profitable now:"), pn, Money(pg)) end
     local pn, prep, pcost, pdone, pdoneRep = 0, 0, 0, 0, 0
     for q in pairs(WM.Plan()) do
       local w = WM.byQuest and WM.byQuest[q]
@@ -1897,12 +1955,12 @@ local function ShowWrits()
       end
     end
     if pn > 0 and pdone == pn then
-      UI.detail1:SetText(fmt("%s all %d writs turned in, %s rep earned. Drop all to plan tomorrow.", col("gold", "Today:"), pn, col("green", pdoneRep)))
+      UI.detail1:SetText(fmt("%s all %d writs turned in, %s rep earned. Drop all to plan more.", col("gold", "Today:"), pn, col("green", pdoneRep)) .. "\n" .. progress)
     elseif pn > 0 then
       UI.detail1:SetText(fmt("%s %d of %d writs left, %s rep for about %s%s", col("gold", "Today:"), pn - pdone, pn, col("white", prep), Money(pcost),
-        pdone > 0 and col("grey", fmt("  (%d turned in, %d rep)", pdone, pdoneRep)) or ""))
+        pdone > 0 and col("grey", fmt("  (%d turned in, %d rep)", pdone, pdoneRep)) or "") .. "\n" .. progress)
     else
-      UI.detail1:SetText(col("grey", fmt("%d writs. In bags: %d (%d turned in today). Shift-click to plan today.", #rows, own, done)))
+      UI.detail1:SetText(progress .. col("grey", fmt(". In bags: %d. Shift-click to plan.", own)))
     end
     local age = WritPriceAge()
     if age and age >= 1 then
@@ -2216,11 +2274,6 @@ local function ShowInfo()
     AddFilter2(fmt("%d%%", v * 100), 40, function() WM.SetScale(v); ShowInfo() end, math.abs((st.scale or 1) - v) < 0.01)
   end
   EndGroup2(g)
-  g = BeginGroup2("Writs/day", 56, "How many writs a day the goal planner assumes you do (the best-value ones).")
-  for _, v in ipairs({ 5, 10, 20 }) do
-    AddFilter2(tostring(v), 30, function() st.perDay = v; ShowInfo() end, (st.perDay or 10) == v)
-  end
-  EndGroup2(g)
   AddFilter2("Prefer TSM", 80, function() st.preferTSM = not st.preferTSM; wipe(priceCache); ShowInfo() end, st.preferTSM,
     HasTSM() and "Use TradeSkillMaster prices first and Auctionator only where TSM has none. Off: Auctionator first, TSM as backup."
     or "TradeSkillMaster isn't loaded. When it is, WritMaster uses its prices wherever Auctionator has none.")
@@ -2240,32 +2293,41 @@ local function ShowInfo()
     local nextGoal
     for _, g in ipairs(WM.REP_GOALS) do if cur < g[2] then nextGoal = g; break end end
     if nextGoal then
-      -- goal planner: do the N best-value writs every day at current prices
-      local k = st.perDay or 10
-      local evals = {}
+      -- goal planner: writs are one-time now, so the plan is "which of the writs you have left, best value first"
+      local evals, unpriced = {}, 0
       for _, w in ipairs(WM.WRITS) do
-        if not (w.ao and faction == "Horde") then
+        if not (w.ao and faction == "Horde") and not IsCompleted(w.q) then
           local e = EvalWrit(w)
-          if e.complete and e.total then evals[#evals + 1] = e end
+          if e.complete and e.total then evals[#evals + 1] = e else unpriced = unpriced + 1 end
         end
       end
       table.sort(evals, function(a, b) return a.cpr < b.cpr end)
-      local repDay, goldDay, n = 0, 0, 0
-      for i = 1, math.min(k, #evals) do repDay = repDay + evals[i].w.r; goldDay = goldDay + evals[i].total; n = n + 1 end
-      add(col("gold", "Goal planner") .. col("grey", fmt("  doing the %d best-value writs each day: %s rep for about %s a day", n, repDay, Money(goldDay))))
-      if repDay > 0 then
+      local cdone, ctotal, repLeft = WM.CompletedCount()
+      add(col("gold", "Goal planner") .. col("grey", fmt("  %d of %d writs left, %s rep. Best value first, net of the gold reward:",
+        ctotal - cdone, ctotal, repLeft)))
+      if #evals > 0 then
         local shown = 0
         for _, g in ipairs(WM.REP_GOALS) do
           if cur < g[2] and (shown == 0 or g[1] == "Exalted") then
             local need = g[2] - cur
-            local days = math.ceil(need / repDay)
-            add(fmt("  %s: %s rep to go, about %s days and %s", col("gold", g[1]), col("white", need), col("white", days),
-              Money(goldDay * need / repDay)))
+            local rep, gold, n = 0, 0, 0
+            for _, e in ipairs(evals) do
+              if rep >= need then break end
+              rep = rep + e.w.r; gold = gold + e.net; n = n + 1
+            end
+            if rep >= need then
+              add(fmt("  %s: %s rep to go, the %s best-value writs for about %s", col("gold", g[1]), col("white", need), col("white", n), Money(math.max(0, gold))))
+            else
+              add(fmt("  %s: %s rep to go. All %d priced writs left give %s rep (%s), %s short.", col("gold", g[1]), col("white", need), n,
+                col("white", rep), Money(math.max(0, gold)), col("orange", need - rep)))
+            end
             shown = shown + 1
           end
         end
+        if unpriced > 0 then add("  " .. col("grey", fmt("%d writs left have no price yet (scan them at the AH).", unpriced))) end
+        add("  " .. col("grey", "One-time quests also give rep: Shipping Label 2,000, You're Hired! 3,000, Special Deliveries 4,000."))
       else
-        add("  " .. col("grey", "No writ prices yet. Run an Auctionator scan at the Auction House."))
+        add("  " .. col("grey", ctotal - cdone > 0 and "No writ prices yet. Run an Auctionator scan at the Auction House." or "You have completed every writ."))
       end
     else
       add("  " .. col("green", "Exalted. Nice."))
@@ -2274,18 +2336,24 @@ local function ShowInfo()
   add(" ")
   for _, l in ipairs(WM.FAVOR_INFO) do add("  " .. col("white", l)) end
   add(" ")
-  -- daily cooldowns
-  local cd = {}
-  for _, w in ipairs(WM.WRITS) do if IsDoneToday(w.q) then cd[#cd + 1] = ItemName(w.i) or w.i end end
-  add(col("gold", "Daily cooldowns") .. col("grey", "  " .. (WM.ResetText and WM.ResetText() or "")))
-  add("  " .. (#cd > 0 and col("white", table.concat(cd, ", ")) or col("grey", "No writs turned in today.")))
+  -- completed writs (one-time quests since the 2026-12-08 hotfix)
+  do
+    local cdone, ctotal, repLeft, per = WM.CompletedCount()
+    add(col("gold", "Completed writs") .. col("grey", fmt("  %d / %d, %s rep left to earn (each writ can be turned in once)", cdone, ctotal, repLeft)))
+    local parts = {}
+    for _, t in ipairs({ "J", "E", "A" }) do
+      parts[#parts + 1] = fmt("%s %d / %d", WM.TIER_NAME[t], per[t].done, per[t].total)
+    end
+    add("  " .. col("white", table.concat(parts, "     ")))
+  end
   add(" ")
   add(col("gold", "Commands"))
   add("  /writ (or /writmaster, /iwm)  toggle window       /writ route  print the delivery route in chat")
   add("  /writ list  Auctionator shopping list       /writ mm  toggle minimap button       /writ scale 80-150  window size")
   add("  Ctrl-click to select several writs, then Do today; Shift-click toggles one. Drop all or /writ clear empties the plan")
   add("  Alt-click a writ to skip it in the route until the daily reset (red cross); Alt-click again to bring it back")
-  add("  /writ scan  re-read bags       /writ reset  reset window position       /writ forget  clear learned customers")
+  add("  /writ profit  list the writs that make gold at current prices       /writ scan  re-read bags       /writ reset  reset window position")
+  add("  /writ forget  clear learned customers")
   add("  /writ vendor  print a camp vendor's Favor prices (with the vendor window open)")
   add(" ")
   add(col("gold", "Tips"))
@@ -2339,7 +2407,7 @@ local function ShowRoute()
   -- delivered today, grouped per customer
   local done, doneOrder = {}, {}
   for q, d in pairs(WM.delivered or {}) do
-    if IsDoneToday(q) or q == WM.lastJustDone then
+    if IsCompleted(q) or q == WM.lastJustDone then
       local k = d.name .. tostring(d.map)
       if not done[k] then done[k] = { d = d, items = {} }; doneOrder[#doneOrder + 1] = k end
       table.insert(done[k].items, WM.byQuest[q])
@@ -2399,7 +2467,7 @@ local function ShowRoute()
       GameTooltip:AddLine(ItemName(r.w.i) or r.w.i, 1, 0.82, 0)
       GameTooltip:AddLine(col("grey", "Alt-click: skip in route or bring back"), 1, 1, 1)
     elseif r.kind == "done" then
-      GameTooltip:AddLine(r.name, 1, 0.82, 0); GameTooltip:AddLine("Delivered today.", 1, 1, 1)
+      GameTooltip:AddLine(r.name, 1, 0.82, 0); GameTooltip:AddLine("Delivered.", 1, 1, 1)
     else return end
     GameTooltip:Show()
   end
@@ -2581,7 +2649,7 @@ end
 
 -- shared helpers for Features.lua
 WM.H = { EvalWrit = EvalWrit, Customer = Customer, ItemName = ItemName, ItemLink = ItemLink, Money = Money, Print = Print,
-         col = col, ZoneName = ZoneName, CraftCost = CraftCost, ScanBags = ScanBags, IsDoneToday = IsDoneToday,
+         col = col, ZoneName = ZoneName, CraftCost = CraftCost, ScanBags = ScanBags, IsCompleted = IsCompleted,
          PlayerFaction = PlayerFaction, ReagentPrice = ReagentPrice, UI = UI, EvalCrate = EvalCrate }
 
 ---------------------------------------------------------------------------
@@ -2699,6 +2767,17 @@ SlashCmdList.INRIWRITMASTER = function(msg)
   msg = strlower(strtrim(msg or ""))
   if msg == "route" then WM:Route()
   elseif msg == "route auto" or msg == "route reset" then WM:AutoRouteOrder()
+  elseif msg == "profit" then
+    local n, gold, list = WM.ProfitCount()
+    if n == 0 then Print("No writ you have left makes a profit at current prices (writ + item cost more than the gold reward).")
+    else
+      Print(fmt("%d writs make a profit at current prices, %s in total (if you get the full gold reward):", n, Money(gold)))
+      for i = 1, math.min(15, n) do
+        local e = list[i]
+        Print(fmt("  %s %s  %s", col("green", "+") .. Money(-e.net), col("white", ItemName(e.w.i) or e.w.i), col("grey", fmt("(%s, cost %s)", WM.TIER_NAME[e.w.t], Money(e.total)))))
+      end
+      if n > 15 then Print(fmt("  ...and %d more. Sort the Writs tab by Net cost to see them all.", n - 15)) end
+    end
   elseif msg == "arrow" then
     local st = WM.db.settings
     st.arrow = not st.arrow; WM.UpdateArrow()
@@ -2738,7 +2817,7 @@ SlashCmdList.INRIWRITMASTER = function(msg)
     else WM.SetScale(n / 100); Print(fmt("Window size %d%%.", floor(WM.db.settings.scale * 100 + 0.5))) end
   elseif msg == "mm" or msg == "minimap" then WM.db.settings.minimap = not WM.db.settings.minimap; if WM.UpdateMinimap then WM.UpdateMinimap() end
   elseif msg == "help" then
-    Print("/writ, /writ route, /writ route auto, /writ arrow, /writ list, /writ clear, /writ mm, /writ scale, /writ prices, /writ scan, /writ vendor, /writ reset, /writ forget")
+    Print("/writ, /writ route, /writ route auto, /writ profit, /writ arrow, /writ list, /writ clear, /writ mm, /writ scale, /writ prices, /writ scan, /writ vendor, /writ reset, /writ forget")
   else
     local ok, err = xpcall(function() WM:Toggle() end, function(e) return tostring(e) .. "\n" .. (debugstack and debugstack(2, 6, 0) or "") end)
     if not ok then Print(col("red", "error opening window:") .. " " .. tostring(err)) end

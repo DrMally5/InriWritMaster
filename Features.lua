@@ -36,8 +36,8 @@ local function Benchmarks()
   for _, w in ipairs(WM.WRITS) do
     if not (w.ao and faction == "Horde") then
       local e = H.EvalWrit(w)
-      if e.complete and e.eff and e.eff < huge then effs[#effs + 1] = e.eff end
-      if e.itemCost then itemSum[w.t] = itemSum[w.t] + e.itemCost; itemN[w.t] = itemN[w.t] + 1 end
+      if e.complete and e.eff and e.eff < huge and not e.done then effs[#effs + 1] = e.eff end
+      if e.itemCost and not e.done then itemSum[w.t] = itemSum[w.t] + e.itemCost; itemN[w.t] = itemN[w.t] + 1 end
     end
   end
   table.sort(effs)
@@ -60,7 +60,7 @@ end
 
 local function Verdict(eff)
   if not eff then return nil end
-  if eff == huge then return col("green", "BUY") .. col("grey", " (free)") end
+  if eff == huge then return col("green", "BUY") .. col("grey", " (profit: gold reward beats the cost)") end
   local p = Percentile(eff)
   if not p then return nil end
   local pct = floor(p * 100 + 0.5)
@@ -89,16 +89,25 @@ local function AddWritLines(tt, id)
     tt:AddDoubleLine(col("gold", "WritMaster"), fmt("%s " .. SEP .. " %d rep", WM.TIER_NAME[w.t], w.r))
     tt:AddDoubleLine("Requested item", fmt("%s x%d", ItemName(w.i) or w.i, w.n or 1), 1, 1, 1, 1, 1, 1)
     tt:AddDoubleLine("Total cost", Money(e.total) .. (e.complete and "" or col("grey", " (partial)")))
-    if e.eff then tt:AddDoubleLine("Rep per gold", e.eff == huge and col("green", "free") or col("white", fmt("%.1f", e.eff))) end
+    if e.net and not e.done then
+      tt:AddDoubleLine(e.net <= 0 and "Profit (full reward)" or "Net cost (after reward)", WM.NetMoney(e.net))
+    end
+    if e.eff and not e.done and e.eff < huge then tt:AddDoubleLine("Rep per gold", col("white", fmt("%.1f", e.eff))) end
     local name, map, x, y = H.Customer(w)
     if map then tt:AddDoubleLine("Customer", fmt("%s, %s (%.1f, %.1f)", name, H.ZoneName(map), x, y), 1, 1, 1, 1, 1, 1)
     else tt:AddDoubleLine("Customer", col("orange", "unknown: start the quest to map it")) end
-    if e.done then tt:AddLine(col("grey", "Already turned in today. ") .. (WM.ResetText() or "")) end
-    -- buying this writ off the AH: price it as named-writ cost + item cost
-    local named = WM.AHPrice(w.w)
-    if named and e.itemCost then
-      local eff = w.r / ((named + e.itemCost) / GOLD)
-      tt:AddDoubleLine("Buy this writ?", Verdict(eff) or col("grey", "not enough price data"))
+    if e.done then
+      -- one-time quests: a completed writ is worth nothing to this character
+      tt:AddLine(col("red", "Already completed, can't turn in again."))
+      tt:AddDoubleLine("Buy this writ?", col("red", "SKIP") .. col("grey", " (already completed)"))
+    else
+      -- buying this writ off the AH: price it as named-writ cost + item cost, minus the gold reward
+      local named = WM.AHPrice(w.w)
+      if named and e.itemCost then
+        local net = named + e.itemCost - (e.reward or 0)
+        local eff = net > 0 and w.r / (net / GOLD) or huge
+        tt:AddDoubleLine("Buy this writ?", Verdict(eff) or col("grey", "not enough price data"))
+      end
     end
   elseif sealedTier then
     local b = Benchmarks()
@@ -107,8 +116,12 @@ local function AddWritLines(tt, id)
     local rep = WM.TIER_REP[sealedTier]
     tt:AddDoubleLine(col("gold", "WritMaster"), fmt("random %s order " .. SEP .. " %d rep", WM.TIER_NAME[sealedTier], rep))
     tt:AddDoubleLine("Avg item cost for this tier", Money(avgItem))
+    local cdone, _, _, per = WM.CompletedCount()
+    local pt = per[sealedTier]
+    if pt then tt:AddDoubleLine(WM.TIER_NAME[sealedTier] .. " writs completed", fmt("%d / %d", pt.done, pt.total), 1, 1, 1, 1, 1, 1) end
     if sealed and avgItem then
-      local eff = rep / ((sealed + avgItem) / GOLD)
+      local net = sealed + avgItem - (WM.WRIT_GOLD[sealedTier] or 0)
+      local eff = net > 0 and rep / (net / GOLD) or huge
       tt:AddDoubleLine("Expected rep per gold", col("white", fmt("%.1f", eff)))
       tt:AddDoubleLine("Buy this writ?", Verdict(eff) or col("grey", "not enough price data"))
     else
@@ -163,7 +176,7 @@ function WM:ShopNeeds()
   local count = 0
   for _, w in ipairs(WM.WRITS) do
     local ownWrit = (WM.owned[w.w] or 0) > 0
-    if not H.IsDoneToday(w.q) and ((usePlan and plan[w.q]) or (not usePlan and ownWrit)) then
+    if not H.IsCompleted(w.q) and ((usePlan and plan[w.q]) or (not usePlan and ownWrit)) then
       count = count + 1
       if not ownWrit then
         want(w.w, 1)
@@ -326,12 +339,12 @@ ev:SetScript("OnEvent", function(_, event)
     -- login summary
     C_Timer.After(4, function()
       H.ScanBags()
-      local ready, cd = 0, 0
+      local ready, cd = 0, 0   -- cd = writs in bags you already completed (one-time quests)
       for _, w in ipairs(WM.WRITS) do
-        if (WM.owned[w.w] or 0) > 0 then if H.IsDoneToday(w.q) then cd = cd + 1 else ready = ready + 1 end end
+        if (WM.owned[w.w] or 0) > 0 then if H.IsCompleted(w.q) then cd = cd + 1 else ready = ready + 1 end end
       end
       if ready + cd > 0 and WM.db.settings.loginSummary ~= false then
-        H.Print(fmt("%d writ(s) ready to deliver, %d waiting for daily reset. %s", ready, cd, WM.ResetText()))
+        H.Print(fmt("%d writ(s) ready to deliver%s", ready, cd > 0 and fmt(", %d already completed (can't be turned in again)", cd) or ""))
       end
     end)
   elseif event == "AUCTION_HOUSE_SHOW" then

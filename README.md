@@ -4,16 +4,16 @@
 
 Get Azeroth Commerce Authority (Alliance) and Durotar Supply and Logistics (Horde) reputation for the least gold in **WoW: Forever**.
 
-WritMaster prices every Craftsman's Writ with Auctionator, sorts them by rep per gold, tells you where each customer stands, and builds your Auction House shopping list for the day.
+WritMaster prices every Craftsman's Writ with Auctionator, sorts them by rep per gold, tells you where each customer stands, and builds your Auction House shopping list.
 
 Type `/writ` to open it, or click the minimap button.
 
 ## Features
 
 **Writs**
-- All 150 Craftsman's Writs (Journeyman 75 rep, Expert 125, Artisan 200), sorted by rep per gold.
+- All 150 Craftsman's Writs (Journeyman 175 rep, Expert 225, Artisan 300), sorted by rep per gold after the writ's gold reward. Writs where the gold back beats the cost show as a green profit, and `/writ profit` lists them.
 - Cost = the writ (named writ, or a sealed writ as an estimate) + the requested item, bought on the AH or crafted from materials, whichever is cheaper. Open your profession window once so it can price crafting.
-- Writs you already turned in today are dimmed, and the daily reset timer is in the header.
+- Writs are one-time quests since the 2026-12-08 hotfix: completed writs are marked, left out of planning, and the footer shows Completed X / 150 and the rep you still have left to earn.
 - Filter by profession ("Mine" shows only your crafting professions) and search by item, customer or zone. Rep per gold is coloured from red (poor) to green (best value).
 
 **Customers and routes**

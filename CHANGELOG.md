@@ -1,5 +1,19 @@
 # Inri's WritMaster
 
+## v1.0.21 (2026-12-09)
+
+Updated for the 2026-12-08 hotfix that made Craftsman's Writs one-time quests.
+
+- **New rep values:** Journeyman 175, Expert 225, Artisan 300 (were 75 / 125 / 200).
+- **Gold reward counted in.** Each writ pays up to 1g / 2g 50s / 6g. The Writs tab's cost column is now **Net cost** (writ + item minus that gold), and rep per gold uses it. When the gold back is more than the writ and item cost, the writ shows as a green **+profit** instead. Blizzard says "up to", so this is the best case.
+- **Which writs make money?** The Writs tab footer shows how many writs you have left are profitable at current prices and how much they make together, and `/writ profit` lists them in chat, most profitable first.
+- **Completed writs are done for good.** They can't be turned in again, so they're left out of the shopping list, Buy next, the route and the goal planner, can't be added to today's list, and their tooltips say "Already completed, can't turn in again" in red, including the Buy this writ? verdict at the AH.
+- **Progress:** the Writs tab footer shows "Completed: X / 150 writs" and how much rep is still left to earn; the Info tab splits it per tier.
+- **Goal planner** now works from the writs you still have left: how many of the best-value ones you need for your next standing and Exalted, and what they cost, or how far short all the remaining writs leave you.
+- The Info tab lists the new one-time quests: You're Hired! (3 crates: 3,000 rep, 25 Favor, a Sealed Journeyman's Writ) and Special Deliveries (3 writs: 4,000 rep, 30 Favor, a sealed writ of your choice).
+- Writ tooltips warn when your character is below the new level requirement (Expert 20, Artisan 35).
+- Wording no longer talks about writs resetting daily. The Writs/day setting is gone.
+
 ## v1.0.20 (2026-12-09)
 
 - **Buy next shows what it skipped.** When an item costs more than your limit (planned price +25%), or has no known price, the line beside Buy next now says so, for example "Skipped: 5 x Earthly Expert Herbs, now 9s each (limit 7s 36c)", instead of only a chat message.
