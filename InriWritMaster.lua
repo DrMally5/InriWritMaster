@@ -2440,7 +2440,7 @@ end
 -- Buy next button and its line: only while the Auction House is open.
 function WM.UpdateBuyUI()
   if not UI.btnBuy then return end
-  local open = WM.Buy and WM.Buy.ahOpen and WM.BuyText
+  local open = WM.BuyText and (WM.Buy.ahOpen or (AuctionHouseFrame and AuctionHouseFrame:IsShown())) and true
   UI.btnBuy:SetShown(open and true or false); UI.buyText:SetShown(open and true or false)
   if not open then return end
   local label, line, hot, none = WM.BuyText()
@@ -2493,6 +2493,7 @@ function WM:ShowTab(i)
   end
   TAB_FN[i]()
   UpdateHeader()
+  if WM.UpdateBuyUI then WM.UpdateBuyUI() end
 end
 
 function WM:Refresh()
