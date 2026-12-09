@@ -1425,13 +1425,20 @@ local function BuildFrame()
 
   Line(f, -(H - 54))
   UI.detail1 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  UI.detail1:SetPoint("BOTTOMLEFT", 12, 34); UI.detail1:SetPoint("RIGHT", -486, 0); UI.detail1:SetJustifyH("LEFT")
+  -- footer text: the first line hangs from the top of the footer, the hint text below it; each
+  -- wraps to at most two lines, so the two can never run into each other
+  UI.detail1:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 12, 49); UI.detail1:SetPoint("RIGHT", -472, 0); UI.detail1:SetJustifyH("LEFT")
+  UI.detail1:SetJustifyV("TOP")
+  if UI.detail1.SetMaxLines then UI.detail1:SetMaxLines(2) end
   UI.detail2 = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  UI.detail2:SetPoint("BOTTOMLEFT", 12, 14); UI.detail2:SetPoint("RIGHT", -486, 0); UI.detail2:SetJustifyH("LEFT")
+  -- hint text hangs below the first line (up to two lines), so it can never run into it
+  UI.detail2:SetPoint("TOPLEFT", UI.detail1, "BOTTOMLEFT", 0, -2); UI.detail2:SetPoint("RIGHT", -472, 0); UI.detail2:SetJustifyH("LEFT")
+  UI.detail2:SetJustifyV("TOP")
+  if UI.detail2.SetMaxLines then UI.detail2:SetMaxLines(2) end
 
   -- footer buttons: one row of equal buttons, equal gaps, counted from the right edge
-  local BW = 72
-  local function Slot(k) return -(12 + k * (BW + 6)) end
+  local BW = 70
+  local function Slot(k) return -(12 + k * (BW + 5)) end
   WM.FooterSlot, WM.FooterButtonWidth = Slot, BW
   UI.btnWay = Button(f, "Waypoint", BW, 20, function() if UI.wayTarget then WM:Waypoint(unpack(UI.wayTarget)) end end)
   UI.btnWay:SetPoint("BOTTOMRIGHT", Slot(2), 12)
@@ -2091,9 +2098,9 @@ function ShowCrates()
   if pn > 0 then
     UI.detail1:SetText(fmt("%s %d crates, %s Favor for about %s. Hand in to %s.", col("gold", "Today:"), pn, col("white", pfav), Money(pcost), col("white", camp.intake)))
   else
-    UI.detail1:SetText(fmt("Hand in filled crates to %s, %s. Shift-click crates to plan today (again for more).", col("white", camp.intake), col("gold", camp.where)))
+    UI.detail1:SetText(fmt("Hand in filled crates to %s, %s.", col("white", camp.intake), col("gold", camp.where)))
   end
-  UI.detail2:SetText("Sorted by Favor per gold (AH value, bags included). Shift-click: plan one more, Shift-right-click: one less. Fill crate fills the crates in your bags.")
+  UI.detail2:SetText("Sorted by Favor per gold. Shift-click: plan one more, Shift-right-click: one less. Fill crate fills the crates in your bags.")
   UI.wayTarget = { camp.map, camp.x, camp.y, camp.intake }
   UI.btnWay:SetEnabled(true); UI.btnShop:Show(); UI.btnRoute:Hide(); UI.btnWay:Show()
   UI.btnList:Show(); UI.btnPlan:Show(); UI.btnDropAll:Show(); UI.btnDropAll:SetEnabled(next(PlanFor(UI.tab)) ~= nil); UI.btnPlan.text:SetText("Do today"); UI.btnList.text:SetText(ShopLabel())

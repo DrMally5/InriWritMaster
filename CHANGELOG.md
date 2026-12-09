@@ -1,5 +1,9 @@
 # Inri's WritMaster
 
+## v1.0.19 (2026-12-09)
+
+- Fixed overlapping text at the bottom of the window (for example the Crates tab's "Today" line running into the hint below it). The two footer lines now stack top to bottom and each wraps to at most two lines, and the footer buttons are a little narrower to give the text more room.
+
 ## v1.0.18 (2026-12-09)
 
 - **Buy next at the Auction House.** A new button in the WritMaster window (shown while the AH is open) buys today's shopping list one item at a time. Press it to find the next item, then press Confirm. Ore, leather and other stackables are bought in one go; writs and crates one copy per Confirm. It never pays more than the price WritMaster planned with +25% and skips the item if the price went up, skips items with no known price, and right-click skips an item. Bought items come off the list straight away, even while they're still in your mailbox; Auctionator's WritMaster list is updated when you leave the AH. Bind a key in Key Bindings > AddOns.
