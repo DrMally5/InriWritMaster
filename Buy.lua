@@ -242,8 +242,9 @@ local function Purchased(n)
   local e = B.item
   AddBought(e.id, n)
   H.Print(fmt("Bought %d x %s for %s.", n, e.name, Money(B.total or 0)))
-  -- keep Auctionator's WritMaster list in step
-  if WM.ShoppingList then pcall(WM.ShoppingList, WM, true) end
+  -- Auctionator's WritMaster list is rewritten when you leave the AH: rewriting it now makes
+  -- Auctionator search the whole list again
+  B.listDirty = true
 end
 
 ev:SetScript("OnEvent", function(_, event, a1, a2)
@@ -253,6 +254,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     return
   elseif event == "AUCTION_HOUSE_CLOSED" then
     B.ahOpen = false
+    if B.listDirty and WM.ShoppingList then B.listDirty = false; pcall(WM.ShoppingList, WM, true) end
     if B.state ~= "idle" then Done() else Update() end
     return
   end
