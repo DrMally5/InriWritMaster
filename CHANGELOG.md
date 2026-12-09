@@ -1,5 +1,9 @@
 # Inri's WritMaster
 
+## v1.0.22 (2026-12-09)
+
+- Completed writs no longer show a cost or "profit" on the Writs tab: their Net cost shows a dash and Rep/gold says "done", since you can't turn them in again.
+
 ## v1.0.21 (2026-12-09)
 
 Updated for the 2026-12-08 hotfix that made Craftsman's Writs one-time quests.

@@ -1745,7 +1745,8 @@ local function WritCells(e)
     elseif WM.Plan()[w.q] then status = "|TInterface\\MoneyFrame\\UI-GoldIcon:11|t" end
   end
   local eff
-  if e.eff == huge then eff = col("green", "profit")
+  if e.done then eff = col("grey", "done")
+  elseif e.eff == huge then eff = col("green", "profit")
   elseif e.eff then
     local c = "grey"
     if e.complete and e.pct then
@@ -1766,7 +1767,7 @@ local function WritCells(e)
     col("white", w.r),
     Money(e.writCost, true) .. SrcTag(e.writSrc),
     Money(e.itemCost, true) .. SrcTag(e.itemSrc),
-    e.complete and NetMoney(e.net, true) or (e.total and (NetMoney(e.net, true) .. col("grey", "*")) or col("grey", "—")),
+    e.done and col("grey", "—") or e.complete and NetMoney(e.net, true) or (e.total and (NetMoney(e.net, true) .. col("grey", "*")) or col("grey", "—")),
     eff,
     zone,
     icon = ItemIcon(w.i),
