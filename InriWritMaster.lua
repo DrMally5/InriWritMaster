@@ -238,7 +238,8 @@ local function ScanBags()
   end
   -- planned crates that left your bags (filled or handed in) come off today's plan, so Buy next and
   -- the shopping list don't buy them, or their fill, a second time. Only once the bags have loaded.
-  if WM.bagsReady and WM.AddCrate and WM.cdb and WM.cdb.plan and WM.cdb.plan.c then
+  -- (not while something is on the cursor: a split stack isn't in the bags for a moment)
+  if WM.bagsReady and WM.AddCrate and WM.cdb and WM.cdb.plan and WM.cdb.plan.c and not (GetCursorInfo and GetCursorInfo()) then
     local seen = WM.crateSeen or {}
     WM.crateSeen = seen
     for id in pairs(WM.cdb.plan.c) do
@@ -462,6 +463,8 @@ local function EvalWrit(w)
     e.net = e.total - e.reward
     e.cpr = e.net / w.r                                  -- copper per 1 rep (net)
     e.eff = e.net > 0 and (w.r / (e.net / GOLD)) or huge -- rep per gold (net)
+    -- a missing price (writ or item) is not a profit
+    if not e.complete and e.net <= 0 then e.eff = nil end
   end
   e.done = IsCompleted(w.q)
   return e
@@ -474,7 +477,11 @@ function WM.ProfitCount()
   for _, w in ipairs(WM.WRITS) do
     if not (w.ao and faction == "Horde") and not IsCompleted(w.q) then
       local e = EvalWrit(w)
-      if e.complete and e.net and e.net < 0 then n = n + 1; gold = gold - e.net; list[#list + 1] = e end
+      -- only writs you can actually get at that price: the named writ on the AH, or one in your bags
+      -- (a sealed writ's price is just an estimate, it gives a random order)
+      if e.complete and e.net and e.net < 0 and (e.owned or e.writSrc == "AH: named writ") then
+        n = n + 1; gold = gold - e.net; list[#list + 1] = e
+      end
     end
   end
   table.sort(list, function(a, b) return a.net < b.net end)
@@ -1779,7 +1786,7 @@ local function WritCells(e)
     col("white", w.r),
     Money(e.writCost, true) .. SrcTag(e.writSrc),
     Money(e.itemCost, true) .. SrcTag(e.itemSrc),
-    e.done and col("grey", "—") or e.complete and NetMoney(e.net, true) or (e.total and (NetMoney(e.net, true) .. col("grey", "*")) or col("grey", "—")),
+    e.done and col("grey", "—") or e.complete and NetMoney(e.net, true) or (e.total and (Money(e.total, true) .. col("grey", "*")) or col("grey", "—")),
     eff,
     zone,
     icon = ItemIcon(w.i),
@@ -1816,7 +1823,9 @@ local function WritTooltip(row, e)
   if e.total then
     GameTooltip:AddDoubleLine("Gold reward", "-" .. Money(e.reward) .. col("grey", " up to"))
     GameTooltip:AddDoubleLine("Total cost", Money(e.total))
-    if e.net <= 0 then GameTooltip:AddDoubleLine(col("green", "Profit"), col("green", "+") .. Money(-e.net) .. col("grey", " if you get the full reward"))
+    if e.net <= 0 and e.complete then GameTooltip:AddDoubleLine(col("green", "Profit"), col("green", "+") .. Money(-e.net) ..
+      col("grey", (e.writSrc or ""):find("sealed") and " estimate (sealed writ price), full reward" or " if you get the full reward"))
+    elseif e.net <= 0 then GameTooltip:AddDoubleLine("Net cost", col("grey", "missing a price"))
     else GameTooltip:AddDoubleLine("Net cost", Money(e.net)) end
   end
   local age = AHAge(w.i)

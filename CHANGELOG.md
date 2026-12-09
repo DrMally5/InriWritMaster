@@ -4,6 +4,8 @@
 
 - Fixed: after you filled or handed in planned crates, Buy next and the shopping list wanted to buy those crates and their fill again. A planned crate that leaves your bags now comes off today's list (20x Expert Parts becomes 19x after you fill one).
 - The goal planner shows a green + amount when the writs it picks pay more gold than they cost, instead of 0c.
+- "Profitable now" and `/writ profit` only count writs you can really get at that price: the named writ on the AH, or one in your bags. Writs priced from a sealed writ (a random order) are left out, and their tooltip says the profit is only an estimate.
+- A writ with a missing price (writ or item) no longer shows as "profit": it shows its partial cost with a * as before.
 
 ## v1.0.22 (2026-12-09)
 

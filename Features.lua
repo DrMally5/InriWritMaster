@@ -89,7 +89,7 @@ local function AddWritLines(tt, id)
     tt:AddDoubleLine(col("gold", "WritMaster"), fmt("%s " .. SEP .. " %d rep", WM.TIER_NAME[w.t], w.r))
     tt:AddDoubleLine("Requested item", fmt("%s x%d", ItemName(w.i) or w.i, w.n or 1), 1, 1, 1, 1, 1, 1)
     tt:AddDoubleLine("Total cost", Money(e.total) .. (e.complete and "" or col("grey", " (partial)")))
-    if e.net and not e.done then
+    if e.net and e.complete and not e.done then
       tt:AddDoubleLine(e.net <= 0 and "Profit (full reward)" or "Net cost (after reward)", WM.NetMoney(e.net))
     end
     if e.eff and not e.done and e.eff < huge then tt:AddDoubleLine("Rep per gold", col("white", fmt("%.1f", e.eff))) end
