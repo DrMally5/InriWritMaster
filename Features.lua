@@ -150,12 +150,10 @@ end
 ---------------------------------------------------------------------------
 -- Auctionator shopping list
 ---------------------------------------------------------------------------
-function WM:ShoppingList(auto)
-  local api = Auctionator and Auctionator.API and Auctionator.API.v1
-  if not (api and api.CreateShoppingList and api.ConvertToSearchString) then
-    if not auto then H.Print("Auctionator is needed for shopping lists.") end
-    return
-  end
+-- Everything still to buy for today's planned writs and crates (or the writs in your bags when nothing
+-- is planned), minus what is already in your bags or bought today and waiting in the mailbox.
+-- Returns a list of { id, qty, name } sorted by name, plus the number of writs and crates covered.
+function WM:ShopNeeds()
   H.ScanBags()
   local need = {}          -- itemID -> quantity
   local names = {}         -- itemID -> fallback search name
@@ -197,19 +195,33 @@ function WM:ShoppingList(auto)
       if o then want(o[1], o[2]) end
     end
   end
-  -- subtract materials already in bags
-  local terms = {}
+  -- subtract what is in bags or already bought (in the mailbox)
+  local list = {}
   for id, q in pairs(need) do
-    local left = q - (WM.owned[id] or 0)
+    local have = WM.HaveIncludingBought and WM.HaveIncludingBought(id) or (WM.owned[id] or 0)
+    local left = q - have
     local name = ItemName(id) or names[id]
-    if left > 0 and name and name ~= "Craftsman's Writ: " then
-      local ok, str = pcall(api.ConvertToSearchString, "InriWritMaster", { searchString = name, isExact = true, quantity = left })
-      if ok and str then terms[#terms + 1] = str end
-    end
+    if left > 0 and name and name ~= "Craftsman's Writ: " then list[#list + 1] = { id = id, qty = left, name = name } end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return list, count, crates, usePlan
+end
+
+function WM:ShoppingList(auto)
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if not (api and api.CreateShoppingList and api.ConvertToSearchString) then
+    if not auto then H.Print("Auctionator is needed for shopping lists.") end
+    return
+  end
+  local list, count, crates, usePlan = self:ShopNeeds()
+  local terms = {}
+  for _, e in ipairs(list) do
+    local ok, str = pcall(api.ConvertToSearchString, "InriWritMaster", { searchString = e.name, isExact = true, quantity = e.qty })
+    if ok and str then terms[#terms + 1] = str end
   end
   if #terms == 0 then
     if auto then return end
-    H.Print(count == 0 and "Nothing to buy: no undelivered writs are missing items." or "Everything needed is already in your bags.")
+    H.Print(count == 0 and "Nothing to buy: no undelivered writs are missing items." or "Everything needed is already in your bags or bought.")
     return
   end
   local ok, err = pcall(api.CreateShoppingList, "InriWritMaster", "WritMaster", terms)

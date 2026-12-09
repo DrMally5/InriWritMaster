@@ -315,6 +315,7 @@ local function PlanKey()
   if not sec then return date("%Y%m%d") end
   return math.floor((time() + sec) / 3600 + 0.5)
 end
+WM.PlanKey = PlanKey
 function WM.Plan()
   local c = WM.cdb
   if not c then return {} end
@@ -1468,6 +1469,18 @@ local function BuildFrame()
     GameTooltip:AddLine("Forgets the order you dragged the stops into and goes back to the shortest route.", 1, 1, 1, true); GameTooltip:Show() end)
   UI.btnAuto:HookScript("OnLeave", function() GameTooltip:Hide() end)
   UI.btnAuto:Hide()
+  -- Buy next (only while the Auction House is open): one step of the shopping list per press
+  UI.btnBuy = Button(f, "Buy next", 90, 20, function(_, mouse) if WM.BuyPress then WM.BuyPress(mouse) end end)
+  UI.btnBuy:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  UI.btnBuy:SetPoint("BOTTOMRIGHT", -12, 34)
+  UI.btnBuy:HookScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_TOP"); GameTooltip:SetText("Buy next", 1, 0.82, 0)
+    GameTooltip:AddLine("Buys today's shopping list one item at a time. Press it again for each step: it finds the item, then Confirm buys it. Ore, leather and other stackables are bought in one go; writs and crates one copy per press.", 1, 1, 1, true)
+    GameTooltip:AddLine("Never pays more than the price WritMaster planned with +25%. Right-click: skip this item. You can bind a key in Key Bindings > AddOns.", 0.6, 0.6, 0.6, true)
+    GameTooltip:Show() end)
+  UI.btnBuy:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  UI.buyText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  UI.buyText:SetPoint("RIGHT", UI.btnBuy, "LEFT", -8, 0); UI.buyText:SetWidth(340); UI.buyText:SetJustifyH("RIGHT"); UI.buyText:SetWordWrap(false)
+  UI.btnBuy:Hide(); UI.buyText:Hide()
   UI.btnRoute = Button(f, "Route", 66, 20, function() WM:RouteButton() end)
   UI.btnRoute:SetPoint("BOTTOMRIGHT", -12, 12)
 
@@ -2424,6 +2437,19 @@ local function ShowRoute()
   UI.btnAuto:SetShown(manual)
 end
 
+-- Buy next button and its line: only while the Auction House is open.
+function WM.UpdateBuyUI()
+  if not UI.btnBuy then return end
+  local open = WM.Buy and WM.Buy.ahOpen and WM.BuyText
+  UI.btnBuy:SetShown(open and true or false); UI.buyText:SetShown(open and true or false)
+  if not open then return end
+  local label, line, hot, none = WM.BuyText()
+  UI.btnBuy.text:SetText(label)
+  UI.btnBuy:SetActive(hot == true or (label == "Buy next" and not none))
+  UI.btnBuy:SetEnabled(not none)
+  UI.buyText:SetText(line or "")
+end
+
 -- Back to the automatic (shortest) route order.
 function WM:AutoRouteOrder()
   WM.SetRouteOrder(nil)
@@ -2482,6 +2508,7 @@ function WM:Refresh()
   end
   if UI.tab == 1 or UI.tab == 2 then ShowMulti() end
   UpdateHeader()
+  if WM.UpdateBuyUI then WM.UpdateBuyUI() end
 end
 
 local pending = false
