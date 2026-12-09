@@ -184,15 +184,16 @@ function WM:ShopNeeds()
       end
     end
   end
-  -- planned crates: the crate itself if not in bags, plus its cheapest fill option
+  -- planned crates (xN): the crates not yet in bags, plus N times their cheapest fill option
   local crates = 0
   for _, c in ipairs(WM.CRATES) do
-    if cplan[c.id] then
-      crates = crates + 1
+    local n = WM.CrateCount(c.id)
+    if n > 0 then
+      crates = crates + n
       local e = H.EvalCrate(c)
-      if (WM.owned[c.id] or 0) == 0 then want(c.id, 1) end
+      want(c.id, n)                  -- crates already in bags are subtracted below
       local o = e.opt or c.opts[1]
-      if o then want(o[1], o[2]) end
+      if o then want(o[1], o[2] * n) end
     end
   end
   -- subtract what is in bags or already bought (in the mailbox)

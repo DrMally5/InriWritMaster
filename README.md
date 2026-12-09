@@ -34,7 +34,7 @@ Type `/writ` to open it, or click the minimap button.
 - Hold Shift over a row in the WritMaster window to see its full breakdown.
 
 **Merchant's Favor**
-- Crates tab: Waylaid Supplies crates, what they take and the Favor they pay.
+- Crates tab: Waylaid Supplies crates, what they take and the Favor they pay. Shift-click a crate to plan it for today, again to plan more of the same crate.
 - Vendors tab: all Merchant's Favor items with their cost, the reputation they need and how much more Favor you need.
 
 **Quality of life**

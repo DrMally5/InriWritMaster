@@ -330,13 +330,26 @@ function WM.CratePlan()
   c.plan.c = c.plan.c or {}
   return c.plan.c
 end
+-- how many of a crate are planned today (plan entries are true for 1, or a number)
+function WM.CrateCount(id)
+  local v = WM.CratePlan()[id]
+  if v == true then return 1 end
+  return tonumber(v) or 0
+end
+-- add (+1) or remove (-1) one of a crate on today's plan; the crate drops off the plan at 0
+function WM.AddCrate(id, d)
+  local p = WM.CratePlan()
+  local n = WM.CrateCount(id) + d
+  p[id] = n > 0 and n or nil
+  return n
+end
 function WM.TogglePlan(q)
   local p = WM.Plan()
   if p[q] then p[q] = nil else p[q] = true end
   return p[q]
 end
 function WM.PlanCount() local n = 0 for _ in pairs(WM.Plan()) do n = n + 1 end return n end
-function WM.CratePlanCount() local n = 0 for _ in pairs(WM.CratePlan()) do n = n + 1 end return n end
+function WM.CratePlanCount() local n = 0 for id in pairs(WM.CratePlan()) do n = n + WM.CrateCount(id) end return n end
 local function ShopLabel()
   local n = WM.PlanCount() + WM.CratePlanCount()
   return n > 0 and ("Shop list (" .. n .. ")") or "Shop list"
@@ -2003,11 +2016,11 @@ function ShowCrates()
     end
     local eff = e.eff == huge and col("green", "free") or (e.eff and col("white", fmt("%.1f", e.eff)) or col("grey", "—"))
     return {
-      (WM.CratePlan()[c.id] and col("gold", "> ") or "") .. col("white", c.name), col("grey", c.lvl), c.favor and col("gold", c.favor) or col("grey", "?"),
+      (WM.CratePlan()[c.id] and col("gold", WM.CrateCount(c.id) > 1 and fmt("%dx ", WM.CrateCount(c.id)) or "> ") or "") .. col("white", c.name), col("grey", c.lvl), c.favor and col("gold", c.favor) or col("grey", "?"),
       fill, Money(e.fill, true), Money(e.crate, true), Money(e.total, true), eff,
       e.have > 0 and col("green", e.have) or col("grey", "0"),
       icon = ItemIcon(c.id),
-      planned = WM.CratePlan()[c.id] == true,
+      planned = WM.CratePlan()[c.id] ~= nil,
     }
   end
   UI.tooltipFn = function(row, e)
@@ -2025,13 +2038,15 @@ function ShowCrates()
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(col("grey", "Turn in to " .. WM.CAMP[PlayerFaction()].intake .. " at " .. WM.CAMP[PlayerFaction()].where), 1, 1, 1, true)
-    if WM.CratePlan()[c.id] then GameTooltip:AddLine(col("gold", "On today's list")) end
-    GameTooltip:AddLine(col("grey", "Click: select " .. SEP .. " Ctrl-click: select several " .. SEP .. " Shift-click: add/remove from today"))
+    local cn = WM.CrateCount(c.id)
+    if cn > 0 then GameTooltip:AddLine(col("gold", cn > 1 and fmt("On today's list: %d crates", cn) or "On today's list")) end
+    GameTooltip:AddLine(col("grey", "Click: select " .. SEP .. " Ctrl-click: select several"), 1, 1, 1, true)
+    GameTooltip:AddLine(col("grey", "Shift-click: add one to today " .. SEP .. " Shift-right-click: remove one"), 1, 1, 1, true)
     GameTooltip:Show()
   end
   UI.clickFn = function(e, btn)
-    if btn == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown() then
-      local p = WM.CratePlan(); if p[e.key] then p[e.key] = nil else p[e.key] = true end
+    if IsShiftKeyDown and IsShiftKeyDown() and (btn == "LeftButton" or btn == "RightButton") then
+      WM.AddCrate(e.key, btn == "LeftButton" and 1 or -1)
       UI.selected, UI.list.selected, UI.list.multi = nil, nil, false; ShowCrates(); return
     end
     if btn == "LeftButton" and IsControlKeyDown and IsControlKeyDown() then
@@ -2063,12 +2078,13 @@ function ShowCrates()
   local camp = WM.CAMP[PlayerFaction()]
   local pn, pfav, pcost = 0, 0, 0
   for _, r in ipairs(rows) do
-    if WM.CratePlan()[r.key] then pn = pn + 1; pfav = pfav + (r.c.favor or 0); pcost = pcost + (r.total or 0) end
+    local cn = WM.CrateCount(r.key)
+    if cn > 0 then pn = pn + cn; pfav = pfav + (r.c.favor or 0) * cn; pcost = pcost + (r.total or 0) * cn end
   end
   if pn > 0 then
     UI.detail1:SetText(fmt("%s %d crates, %s Favor for about %s. Hand in to %s.", col("gold", "Today:"), pn, col("white", pfav), Money(pcost), col("white", camp.intake)))
   else
-    UI.detail1:SetText(fmt("Hand in filled crates to %s, %s. Shift-click crates to plan today.", col("white", camp.intake), col("gold", camp.where)))
+    UI.detail1:SetText(fmt("Hand in filled crates to %s, %s. Shift-click crates to plan today (again for more).", col("white", camp.intake), col("gold", camp.where)))
   end
   UI.detail2:SetText("Sorted by Merchant's Favor per gold. Everything is priced at AH value, even what is already in your bags. Green crates give double Favor.")
   UI.wayTarget = { camp.map, camp.x, camp.y, camp.intake }
