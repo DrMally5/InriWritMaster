@@ -23,22 +23,34 @@ local function Bought()
   local c = WM.cdb
   if not c then return {} end
   local k = WM.PlanKey and WM.PlanKey() or 0
-  if type(c.bought) ~= "table" or c.bought.key ~= k then c.bought = { key = k, q = {} } end
+  -- v2: the first version counted crates you had already handed in as still in the mail
+  if type(c.bought) ~= "table" or c.bought.key ~= k or c.bought.v ~= 2 then c.bought = { key = k, q = {}, v = 2 } end
   return c.bought.q
+end
+-- Bags only show bought items once you take them out of the mailbox. Whenever the bag count of a
+-- bought item goes up, that many have arrived; when it goes down, you used some (e.g. handed in a
+-- crate), which says nothing about the mail. So: still in the mail = bought - arrived.
+local function Reconcile(id, p)
+  local owned = WM.owned[id] or 0
+  if owned > p.base then p.n = p.n - (owned - p.base) end
+  p.base = owned
+  if p.n <= 0 then Bought()[id] = nil; return 0 end
+  return p.n
 end
 -- Items you have for the shopping list: bags, plus what was bought today and is still in the mail.
 function WM.HaveIncludingBought(id)
   local owned = WM.owned[id] or 0
-  local q = Bought()
-  local p = q[id]
+  local p = Bought()[id]
   if not p then return owned end
-  local target = p.base + p.n
-  if owned >= target then q[id] = nil; return owned end   -- the mail was collected
-  return target
+  return owned + Reconcile(id, p)
+end
+function WM.ReconcileBought()
+  for id, p in pairs(Bought()) do Reconcile(id, p) end
 end
 local function AddBought(id, n)
   local q = Bought()
   local p = q[id]
+  if p then Reconcile(id, p); p = q[id] end
   if p then p.n = p.n + n else q[id] = { n = n, base = WM.owned[id] or 0 } end
 end
 
@@ -234,7 +246,7 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED",
   "COMMODITY_PURCHASE_FAILED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
-  "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
+  "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 
@@ -248,7 +260,11 @@ local function Purchased(n)
 end
 
 ev:SetScript("OnEvent", function(_, event, a1, a2)
-  if event == "AUCTION_HOUSE_SHOW" then
+  if event == "BAG_UPDATE_DELAYED" then
+    -- track mail arriving in the bags (and items used up) as it happens
+    if next(Bought()) then H.ScanBags(); WM.ReconcileBought() end
+    return
+  elseif event == "AUCTION_HOUSE_SHOW" then
     B.ahOpen, B.skip = true, {}
     Update()
     return
