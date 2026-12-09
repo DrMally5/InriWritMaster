@@ -2338,10 +2338,11 @@ local function ShowInfo()
               rep = rep + e.w.r; gold = gold + e.net; n = n + 1
             end
             if rep >= need then
-              add(fmt("  %s: %s rep to go, the %s best-value writs for about %s", col("gold", g[1]), col("white", need), col("white", n), NetMoney(gold)))
+              add(fmt("  %s: %s rep to go, the %s best-value writs, %s", col("gold", g[1]), col("white", need), col("white", n),
+                gold <= 0 and ("which pay you about " .. col("green", "+") .. Money(-gold)) or ("for about " .. Money(gold))))
             else
-              add(fmt("  %s: %s rep to go. All %d priced writs left give %s rep (%s), %s short.", col("gold", g[1]), col("white", need), n,
-                col("white", rep), NetMoney(gold), col("orange", need - rep)))
+              add(fmt("  %s: %s rep to go. All %d priced writs left give %s rep (%s %s), %s short.", col("gold", g[1]), col("white", need), n,
+                col("white", rep), gold <= 0 and "they pay you" or "for", NetMoney(gold), col("orange", need - rep)))
             end
             shown = shown + 1
           end

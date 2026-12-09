@@ -1,5 +1,9 @@
 # Inri's WritMaster
 
+## v1.0.24 (unreleased)
+
+- Goal planner: when the best-value writs pay more gold than they cost, it now says "which pay you about +Xg" instead of "for about 0c".
+
 ## v1.0.23 (2026-12-09)
 
 - Fixed: after you filled or handed in planned crates, Buy next and the shopping list wanted to buy those crates and their fill again. A planned crate that leaves your bags now comes off today's list (20x Expert Parts becomes 19x after you fill one).
