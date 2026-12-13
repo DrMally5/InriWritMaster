@@ -16,16 +16,26 @@ WM.Buy = B
 local MARGIN, MIN_SLACK = 1.25, 100
 
 ---------------------------------------------------------------------------
--- Bought today: AH purchases go to the mailbox, so bag counts don't show them yet.
--- [itemID] = { n = bought, base = bag count when the first one was bought }; cleared at daily reset.
+-- In the mail: AH purchases go to the mailbox, so bag counts don't show them yet. Every AH purchase
+-- is counted (Buy next, Auctionator or any other addon), per character.
+-- [itemID] = { n = bought, base = bag count when the first one was bought, t = time }.
+-- AH mail is kept for 30 days, so an entry is dropped after that.
 ---------------------------------------------------------------------------
+local MAIL_DAYS = 30
 local function Bought()
   local c = WM.cdb
   if not c then return {} end
-  local k = WM.PlanKey and WM.PlanKey() or 0
-  -- v2: the first version counted crates you had already handed in as still in the mail
-  if type(c.bought) ~= "table" or c.bought.key ~= k or c.bought.v ~= 2 then c.bought = { key = k, q = {}, v = 2 } end
-  return c.bought.q
+  -- v3: no longer cleared at the daily reset (mail stays until you loot it)
+  if type(c.bought) ~= "table" or c.bought.v ~= 3 then
+    local old = type(c.bought) == "table" and c.bought.v == 2 and c.bought.key == (WM.PlanKey and WM.PlanKey()) and c.bought.q or nil
+    c.bought = { q = {}, v = 3 }
+    if old then for id, p in pairs(old) do if type(p) == "table" then p.t = time(); c.bought.q[id] = p end end end
+  end
+  local q, now = c.bought.q, time()
+  for id, p in pairs(q) do
+    if type(p) ~= "table" or (p.t or 0) < now - MAIL_DAYS * 86400 then q[id] = nil end
+  end
+  return q
 end
 -- Bags only show bought items once you take them out of the mailbox. Whenever the bag count of a
 -- bought item goes up, that many have arrived; when it goes down, you used some (e.g. handed in a
@@ -51,7 +61,14 @@ local function AddBought(id, n)
   local q = Bought()
   local p = q[id]
   if p then Reconcile(id, p); p = q[id] end
-  if p then p.n = p.n + n else q[id] = { n = n, base = WM.owned[id] or 0 } end
+  if p then p.n = p.n + n; p.t = time() else q[id] = { n = n, base = WM.owned[id] or 0, t = time() } end
+  if WM.QueueRefresh then WM:QueueRefresh() end
+end
+-- how many of an item were bought on the AH and are still waiting in the mailbox
+function WM.InMail(id)
+  local p = id and Bought()[id]
+  if not p then return 0 end
+  return Reconcile(id, p)
 end
 
 ---------------------------------------------------------------------------
@@ -284,7 +301,7 @@ end
 
 local function Purchased(n)
   local e = B.item
-  AddBought(e.id, n)
+  -- (the purchase itself is counted as "in the mail" by the AH hooks below)
   H.Print(fmt("Bought %d x %s for %s.", n, e.name, Money(B.total or 0)))
   -- Auctionator's WritMaster list is rewritten when you leave the AH: rewriting it now makes
   -- Auctionator search the whole list again
@@ -361,6 +378,82 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     if B.qty > 0 then Search() else Done() end   -- next copy: press again to buy it
   elseif event == "AUCTION_HOUSE_SHOW_ERROR" and B.state == "buying" then
     Done("The AH refused the purchase (probably sold already). Nothing bought. Press Buy next to try again.")
+  end
+end)
+
+---------------------------------------------------------------------------
+-- Every AH purchase, whoever makes it (Buy next, Auctionator, another addon or the AH window):
+-- count it as "in the mail", and warn before a commodity buy that is bigger than WritMaster needs.
+---------------------------------------------------------------------------
+local pendCom, pendBid, lastKey = nil, {}, nil
+-- how many of an item WritMaster still needs (shopping list), or nil when it isn't one of ours
+local function Needed(id)
+  local ok, list = pcall(WM.ShopNeeds, WM)
+  if ok and type(list) == "table" then
+    for _, e in ipairs(list) do if e.id == id then return e.qty end end
+  end
+  if (WM.byItem and WM.byItem[id]) or (WM.byWrit and WM.byWrit[id]) then return 0 end
+  for _, c in ipairs(WM.CRATES or {}) do
+    if c.id == id then return 0 end
+    for _, o in ipairs(c.opts) do if o[1] == id then return 0 end end
+  end
+  return nil
+end
+local function Warn(msg)
+  H.Print(col("red", msg))
+  if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
+    pcall(RaidNotice_AddMessage, RaidWarningFrame, "WritMaster: " .. msg, ChatTypeInfo["RAID_WARNING"])
+  end
+  if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
+end
+local function Safe(f) return function(...) pcall(f, ...) end end
+if C_AuctionHouse and hooksecurefunc then
+  if C_AuctionHouse.StartCommoditiesPurchase then
+    hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", Safe(function(id, qty)
+      if type(id) ~= "number" or type(qty) ~= "number" or qty <= 1 then return end
+      local need = Needed(id)
+      if need and qty > need then
+        local name = H.ItemName(id) or ("item " .. id)
+        Warn(need > 0 and fmt("You're about to buy %d x %s, but your list only needs %d. Check the amount before you confirm.", qty, name, need)
+          or fmt("You're about to buy %d x %s, but your list doesn't need any. Check the amount before you confirm.", qty, name))
+      end
+    end))
+  end
+  if C_AuctionHouse.ConfirmCommoditiesPurchase then
+    hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", Safe(function(id, qty)
+      if type(id) == "number" and type(qty) == "number" then pendCom = { id = id, qty = qty } end
+    end))
+  end
+  if C_AuctionHouse.PlaceBid then
+    hooksecurefunc(C_AuctionHouse, "PlaceBid", Safe(function(auctionID, bid)
+      if type(auctionID) ~= "number" or not lastKey then return end
+      local n = C_AuctionHouse.GetNumItemSearchResults(lastKey) or 0
+      for i = 1, n do
+        local r = C_AuctionHouse.GetItemSearchResultInfo(lastKey, i)
+        if r and r.auctionID == auctionID then
+          -- a bid below the buyout doesn't buy anything yet
+          if not r.buyoutAmount or bid >= r.buyoutAmount then pendBid[auctionID] = lastKey.itemID end
+          return
+        end
+      end
+    end))
+  end
+end
+local hk = CreateFrame("Frame")
+for _, e in ipairs({ "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED" }) do
+  pcall(hk.RegisterEvent, hk, e)
+end
+hk:SetScript("OnEvent", function(_, event, a1)
+  if event == "ITEM_SEARCH_RESULTS_UPDATED" then
+    if type(a1) == "table" then pcall(function() if type(a1.itemID) == "number" then lastKey = a1 end end) end
+  elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+    if pendCom then AddBought(pendCom.id, pendCom.qty) end
+    pendCom = nil
+  elseif event == "COMMODITY_PURCHASE_FAILED" then
+    pendCom = nil
+  elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+    local id = type(a1) == "number" and pendBid[a1]
+    if id then pendBid[a1] = nil; AddBought(id, 1) end
   end
 end)
 

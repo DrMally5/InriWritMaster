@@ -31,6 +31,8 @@ Type `/writ` to open it, or click the minimap button.
 
 **Tooltips**
 - Writs in your bags and on the AH show rep, total cost, rep per gold, the customer and a **BUY / SKIP** verdict.
+- Writ tooltips say whether you have the requested item ("You have", "In the mail" or "Need" with its AH price).
+- **Mail tracking:** whatever you buy on the AH (with Buy next, Auctionator or anything else) counts as yours while it waits in the mailbox, so it's never bought twice. A mailbox icon marks those writs. WritMaster also warns you before a purchase that's bigger than your list needs.
 - Hold Shift over a row in the WritMaster window to see its full breakdown.
 
 **Merchant's Favor**

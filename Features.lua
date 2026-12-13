@@ -88,6 +88,7 @@ local function AddWritLines(tt, id)
     local e = H.EvalWrit(w)
     tt:AddDoubleLine(col("gold", "WritMaster"), fmt("%s " .. SEP .. " %d rep", WM.TIER_NAME[w.t], w.r))
     tt:AddDoubleLine("Requested item", fmt("%s x%d", ItemName(w.i) or w.i, w.n or 1), 1, 1, 1, 1, 1, 1)
+    if not e.done then WM.HaveLines(tt, w) end
     tt:AddDoubleLine("Total cost", Money(e.total) .. (e.complete and "" or col("grey", " (partial)")))
     if e.net and e.complete and not e.done then
       tt:AddDoubleLine(e.net <= 0 and "Profit (full reward)" or "Net cost (after reward)", WM.NetMoney(e.net))
@@ -132,6 +133,26 @@ local function AddWritLines(tt, id)
     if (WM.owned[asItem.w] or 0) > 0 then tt:AddLine(col("green", "You have the matching writ in your bags.")) end
   end
   tt:Show()
+end
+
+-- do you have the requested item (bags, or bought and waiting in the mail)? and the writ itself?
+function WM.HaveLines(tt, w)
+  local need = w.n or 1
+  local have = WM.owned[w.i] or 0
+  local mail = WM.InMail and WM.InMail(w.i) or 0
+  local name = ItemName(w.i) or ("item " .. w.i)
+  if have >= need then
+    tt:AddLine(col("green", fmt("You have: %s x%d", name, have)))
+  elseif have + mail >= need then
+    tt:AddLine(col("green", fmt("In the mail: %s x%d", name, mail)) .. (have > 0 and col("grey", fmt(" (+%d in bags)", have)) or ""))
+  else
+    local p = WM.AHPrice(w.i)
+    tt:AddLine(col("red", fmt("Need: %s x%d", name, need - have - mail)) .. col("grey", p and (" (" .. H.Money(p * (need - have - mail)) .. " on the AH)") or " (no AH price yet)")
+      .. (mail > 0 and col("grey", fmt(", %d in the mail", mail)) or ""))
+  end
+  if (WM.owned[w.w] or 0) == 0 and WM.InMail and WM.InMail(w.w) > 0 then
+    tt:AddLine(col("green", "This writ is in your mailbox (bought on the AH)."))
+  end
 end
 
 local hooked = false

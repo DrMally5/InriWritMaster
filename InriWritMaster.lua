@@ -1744,7 +1744,9 @@ local function SrcTag(src)
   return ""
 end
 
-WM.LEGEND = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t ready  |TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t no item  |TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t skipped  |TInterface\\MoneyFrame\\UI-GoldIcon:10|t buy  ~ sealed  c crafted  * partial"
+-- bought on the AH, waiting in the mailbox
+local TEX_MAIL = "|TInterface\\Minimap\\Tracking\\Mailbox:13|t"
+WM.LEGEND = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t ready  |TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t no item  |TInterface\\Minimap\\Tracking\\Mailbox:12|t in mail  |TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t skipped  |TInterface\\MoneyFrame\\UI-GoldIcon:10|t buy  ~ sealed  c crafted  * partial"
 
 local function WritCells(e)
   local w = e.w
@@ -1760,7 +1762,9 @@ local function WritCells(e)
     if e.owned then
       if RouteSkipped(w.q) then status = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:13|t"
       elseif (WM.owned[w.i] or 0) >= (w.n or 1) then status = "|TInterface\\RaidFrame\\ReadyCheck-Ready:13|t"
+      elseif WM.InMail and (WM.owned[w.i] or 0) + WM.InMail(w.i) >= (w.n or 1) then status = TEX_MAIL
       else status = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:13|t" end
+    elseif WM.InMail and WM.InMail(w.w) > 0 then status = TEX_MAIL
     elseif WM.Plan()[w.q] then status = "|TInterface\\MoneyFrame\\UI-GoldIcon:11|t" end
   end
   local eff
@@ -1806,6 +1810,7 @@ local function WritTooltip(row, e)
   GameTooltip:AddDoubleLine(col("grey", "  named writ on AH"), Money(named))
   GameTooltip:AddDoubleLine(col("grey", "  sealed " .. WM.TIER_NAME[w.t] .. "'s writ"), Money(sealed))
   if e.done then GameTooltip:AddLine(col("red", "Already completed, can't turn in again.")) end
+  if not e.done and WM.HaveLines then WM.HaveLines(GameTooltip, w) end
   local lvl = WM.TIER_LEVEL[w.t]
   if lvl and UnitLevel and (UnitLevel("player") or 0) < lvl then
     GameTooltip:AddLine(col("orange", fmt("Needs level %d to accept.", lvl)))
@@ -2050,7 +2055,20 @@ function WM:ShopSelected()
   if #terms == 0 then
     Print(missing > 0 and "Item names are still loading. Press it again in a moment." or "Nothing to search in this list."); return
   end
-  local ok, err = pcall(Auctionator.API.v1.MultiSearchExact, CALLER, terms)
+  -- with the amount still needed, so buying from Auctionator's results starts at that amount, not at
+  -- everything listed (MultiSearchAdvanced; older Auctionator versions only have MultiSearchExact)
+  local ok, err
+  local api = Auctionator.API.v1
+  if type(api.MultiSearchAdvanced) == "function" then
+    local needBy = {}
+    local okN, list = pcall(WM.ShopNeeds, WM)
+    if okN and type(list) == "table" then for _, x in ipairs(list) do needBy[x.name] = x.qty end end
+    local adv = {}
+    for i, n in ipairs(terms) do adv[i] = { searchString = n, isExact = true, quantity = needBy[n] or 1 } end
+    ok, err = pcall(api.MultiSearchAdvanced, CALLER, adv)
+  else
+    ok, err = pcall(api.MultiSearchExact, CALLER, terms)
+  end
   if not ok then Print("Open the Auction House first. (" .. tostring(err) .. ")"); return end
   if all or #terms > 3 then
     local msg = fmt("Searching %d items in Auctionator's Shopping tab.", #terms)
