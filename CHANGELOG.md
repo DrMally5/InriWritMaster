@@ -4,7 +4,7 @@
 
 - **"You have" in writ tooltips.** Hovering a writ now says whether you have its item: a green "You have: Item xN", a green "In the mail" when you bought it and haven't picked it up yet, or a red "Need: Item xN" with what it costs on the AH.
 - **Tracks what's in your mailbox.** Everything you buy on the AH is remembered as "in the mail" until you take it out of the mailbox, whether you bought it with Buy next, Auctionator, another addon or the AH window itself. Those items count as yours: Buy next and the shopping list don't buy them again, and the Writs tab shows a mailbox icon on writs whose writ or item is waiting in the mail. This now also survives the daily reset (AH mail is kept for 30 days).
-- **No more buying the whole stack by accident.** Scan all now tells Auctionator how many of each item you still need, so its buy window starts at that amount. And if any addon starts a purchase of more of a writ item, crate or crate material than your list needs, WritMaster warns you on screen before you confirm.
+- **No more buying the whole stack by accident.** Scan all now searches Auctionator with the amount of each item you still need, instead of no amount. And if any addon starts a purchase of more of a writ item, crate or crate material than your list needs, WritMaster warns you on screen before you confirm.
 - Goal planner: when the best-value writs pay more gold than they cost, it now says "which pay you about +Xg" instead of "for about 0c".
 
 ## v1.0.23 (2026-12-09)
