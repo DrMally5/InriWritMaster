@@ -1,7 +1,11 @@
 # Inri's WritMaster
 
-## v1.0.24 (2026-12-13)
+## v1.0.25 (2026-12-17)
 
+- **Price age fixed.** "Prices 2d old" could show right after a scan, because the age only looked at the three sealed writs, which are rarely listed. It now uses the typical age of all the writ and item prices in use, so a fresh scan reads as fresh and the price columns stop fading.
+- **Prefer TSM works the way it says.** With it on, TSM prices are used first and are no longer judged by Auctionator's scan age. Writ tooltips now say where each price came from (Auctionator, TSM or WritMaster's own scan) and how old it is.
+- **Scan all without Auctionator.** If Auctionator isn't loaded, Scan all now searches the Auction House itself, one item at a time (press it again to stop), and keeps the lowest prices for your realm and faction. With Auctionator installed, Scan all works as before.
+- **Why two characters show different prices:** the Info tab now says which price sources you're using and which auction house: Alliance and Horde have separate auction houses in Forever, and crafting costs use the recipes each character knows.
 - **"You have" in writ tooltips.** Hovering a writ now says whether you have its item: a green "You have: Item xN", a green "In the mail" when you bought it and haven't picked it up yet, or a red "Need: Item xN" with what it costs on the AH.
 - **Tracks what's in your mailbox.** Everything you buy on the AH is remembered as "in the mail" until you take it out of the mailbox, whether you bought it with Buy next, Auctionator, another addon or the AH window itself. Those items count as yours: Buy next and the shopping list don't buy them again, and the Writs tab shows a mailbox icon on writs whose writ or item is waiting in the mail. This now also survives the daily reset (AH mail is kept for 30 days).
 - **No more buying the whole stack by accident.** Scan all now searches Auctionator with the amount of each item you still need, instead of no amount. And if any addon starts a purchase of more of a writ item, crate or crate material than your list needs, WritMaster warns you on screen before you confirm.

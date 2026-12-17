@@ -265,6 +265,8 @@ _G["BINDING_NAME_CLICK InriWritMasterBuyButton:LeftButton"] = "Buy next / confir
 -- text for the window: button label and the line beside it
 function WM.BuyText()
   local e = B.item
+  local scanning = WM.NativeScanText and WM.NativeScanText()
+  if scanning and B.state == "idle" then return "Buy next", col("gold", scanning) end
   if B.state == "confirm" and e then
     local n = B.com and B.qty or 1
     return "Confirm", fmt("Buy %s %s for %s %s?", col("white", n .. " x"), col("white", e.name), Money(B.total),
@@ -454,6 +456,90 @@ hk:SetScript("OnEvent", function(_, event, a1)
   elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
     local id = type(a1) == "number" and pendBid[a1]
     if id then pendBid[a1] = nil; AddBought(id, 1) end
+  end
+end)
+
+---------------------------------------------------------------------------
+-- Built-in Scan all (when Auctionator isn't loaded): searches each item with the game's own AH
+-- search, one at a time, and keeps the lowest buyout as WritMaster's own price (WM.SetOwnPrice).
+-- Searches don't need a click, so it runs by itself; it pauses while Buy next is busy and stops
+-- when the AH closes.
+---------------------------------------------------------------------------
+local S = { queue = nil }
+local SPACING, WAIT = 0.35, 4
+function WM.NativeScanRunning() return S.queue ~= nil end
+local function ScanStatus()
+  if WM.UpdateBuyUI then WM.UpdateBuyUI() end
+  if WM.QueueRefresh then WM:QueueRefresh() end
+end
+function WM.StopNativeScan(byHand)
+  if not S.queue then return end
+  local done, n = S.done or 0, #S.queue
+  S.queue, S.cur, S.tok = nil, nil, nil
+  if WM.ClearPriceCache then WM.ClearPriceCache() end
+  H.Print(fmt("Scan %s: %d of %d items priced.", byHand and "stopped" or "finished", S.found or 0, n))
+  ScanStatus()
+end
+local ScanNext
+local function Record(id, price)
+  if price and price > 0 then WM.SetOwnPrice(id, price); S.found = (S.found or 0) + 1 end
+end
+local function Advance()
+  S.cur, S.done = nil, (S.done or 0) + 1
+  if S.queue and S.done >= #S.queue then WM.StopNativeScan() return end
+  C_Timer.After(SPACING, ScanNext)
+end
+function ScanNext()
+  if not S.queue then return end
+  if not AHOpen() then WM.StopNativeScan(true) return end
+  if B.state ~= "idle" then C_Timer.After(1, ScanNext) return end   -- Buy next first
+  local id = S.queue[(S.done or 0) + 1]
+  if not id then WM.StopNativeScan() return end
+  local key = C_AuctionHouse.MakeItemKey(id)
+  local ok, info = pcall(C_AuctionHouse.GetItemKeyInfo, key)
+  S.tries = S.tries or 0
+  if (not ok or not info) and S.tries < 6 then S.tries = S.tries + 1; C_Timer.After(0.25, ScanNext) return end
+  S.tries = 0
+  S.cur, S.com, S.tok = id, IsCommodity(id), {}
+  local tok = S.tok
+  local sorts = { { sortOrder = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Buyout or 1, reverseSort = false } }
+  if not pcall(C_AuctionHouse.SendSearchQuery, key, sorts, true) then Advance() return end
+  -- no answer (nothing listed, or throttled): move on
+  C_Timer.After(WAIT, function() if S.queue and S.tok == tok and S.cur == id then Advance() end end)
+  if (S.done or 0) % 10 == 0 then ScanStatus() end
+end
+function WM.StartNativeScan(ids)
+  if not AHOpen() then H.Print("Open the Auction House first.") return end
+  S.queue, S.done, S.found, S.cur, S.tries = ids, 0, 0, nil, 0
+  H.Print(fmt("Scanning %d items with the game's AH search (about %d min). Press Scan all again to stop.", #ids, math.ceil(#ids * 0.6 / 60)))
+  ScanStatus()
+  ScanNext()
+end
+function WM.NativeScanText()
+  if not S.queue then return nil end
+  return fmt("Scanning %d / %d (press Scan all to stop)", S.done or 0, #S.queue)
+end
+local sc = CreateFrame("Frame")
+for _, e in ipairs({ "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_CLOSED" }) do pcall(sc.RegisterEvent, sc, e) end
+sc:SetScript("OnEvent", function(_, event, a1)
+  if not S.queue then return end
+  if event == "AUCTION_HOUSE_CLOSED" then WM.StopNativeScan(true) return end
+  local id = S.cur
+  if not id then return end
+  if event == "COMMODITY_SEARCH_RESULTS_UPDATED" and a1 == id then
+    local r = C_AuctionHouse.GetNumCommoditySearchResults(id) > 0 and C_AuctionHouse.GetCommoditySearchResultInfo(id, 1)
+    Record(id, r and r.unitPrice)
+    Advance()
+  elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and type(a1) == "table" then
+    local okId, match = pcall(function() return a1.itemID == id end)
+    if not okId or not match then return end
+    local best
+    for i = 1, C_AuctionHouse.GetNumItemSearchResults(a1) or 0 do
+      local r = C_AuctionHouse.GetItemSearchResultInfo(a1, i)
+      if r and r.buyoutAmount and r.buyoutAmount > 0 and (not best or r.buyoutAmount < best) then best = r.buyoutAmount end
+    end
+    Record(id, best)
+    Advance()
   end
 end)
 

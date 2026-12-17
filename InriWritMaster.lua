@@ -157,33 +157,89 @@ local function AuctionatorPrice(id)
   if ok and type(p) == "number" and p > 0 then return p end
 end
 
--- AH price: Auctionator first and TSM as a fallback (or the other way round if "Prefer TSM" is on)
-local function AHPrice(id)
-  if not id then return nil end
-  local now = GetTime()
-  if now - priceCacheTime > 30 then wipe(priceCache); priceCacheTime = now end
-  local v = priceCache[id]
-  if v ~= nil then return v or nil end
-  local p
-  if WM.db and WM.db.settings.preferTSM then p = TSMPrice(id) or AuctionatorPrice(id)
-  else p = AuctionatorPrice(id) or TSMPrice(id) end
-  priceCache[id] = p or false
-  return p
-end
-WM.AHPrice = AHPrice
-
-local function AHAge(id)
+local function AuctionatorAge(id)
   if not HasAuctionator() or type(Auctionator.API.v1.GetAuctionAgeByItemID) ~= "function" then return nil end
   local ok, d = pcall(Auctionator.API.v1.GetAuctionAgeByItemID, CALLER, id)
   if ok and type(d) == "number" then return d end
 end
 
--- Freshness of writ prices: newest age (days) among the three sealed writs, or nil.
-local function WritPriceAge()
-  local age
-  for _, id in pairs(WM.SEALED) do local a = AHAge(id); if a and (not age or a < age) then age = a end end
-  return age
+-- WritMaster's own prices, from its built-in scan (for players without Auctionator). Account-wide,
+-- per realm and faction, because Alliance and Horde have separate auction houses.
+local function Today() return floor(time() / 86400) end
+local function OwnKey()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
+  return (GetRealmName and GetRealmName() or "?") .. "-" .. (f == "Horde" and "Horde" or "Alliance")
 end
+WM.OwnKey = OwnKey
+local function OwnTable()
+  if not WM.db then return nil end
+  WM.db.prices = WM.db.prices or {}
+  local k = OwnKey()
+  WM.db.prices[k] = WM.db.prices[k] or {}
+  return WM.db.prices[k]
+end
+function WM.SetOwnPrice(id, p)
+  local t = OwnTable()
+  if t and id and p and p > 0 then t[id] = { p, Today() } end
+end
+local function OwnPrice(id)
+  local t = OwnTable()
+  local v = t and t[id]
+  if type(v) == "table" and v[1] then return v[1], max(0, Today() - (v[2] or 0)) end
+end
+
+-- AH price and where it came from: Auctionator or WritMaster's own scan (whichever saw it more
+-- recently), with TSM as a fallback; "Prefer TSM" puts TSM first.
+-- Returns price, source ("Auctionator" | "scan" | "TSM"), age in days (nil for TSM: its data comes from the TSM app)
+local function PriceInfo(id)
+  if not id then return nil end
+  local now = GetTime()
+  if now - priceCacheTime > 30 then wipe(priceCache); priceCacheTime = now end
+  local v = priceCache[id]
+  if v ~= nil then if v then return v[1], v[2], v[3] end return nil end
+  local p, src, age
+  local ap, aa = AuctionatorPrice(id), nil
+  if ap then aa = AuctionatorAge(id) end
+  local op, oa = OwnPrice(id)
+  local function local_()
+    if ap and op then
+      if (oa or 99) < (aa or 99) then return op, "scan", oa end
+      return ap, "Auctionator", aa
+    elseif ap then return ap, "Auctionator", aa
+    elseif op then return op, "scan", oa end
+  end
+  if WM.db and WM.db.settings.preferTSM then
+    p = TSMPrice(id); if p then src = "TSM" else p, src, age = local_() end
+  else
+    p, src, age = local_()
+    if not p then p = TSMPrice(id); if p then src = "TSM" end end
+  end
+  priceCache[id] = p and { p, src, age } or false
+  return p, src, age
+end
+WM.PriceInfo = PriceInfo
+local function AHPrice(id) return (PriceInfo(id)) end
+WM.AHPrice = AHPrice
+function WM.ClearPriceCache() wipe(priceCache) end
+
+-- age in days of the price actually used for an item (nil when it comes from TSM or there is none)
+local function AHAge(id)
+  local p, src, age = PriceInfo(id)
+  if p and src ~= "TSM" then return age end
+end
+
+-- Freshness of writ prices: the typical (median) age of the writ and item prices in use, so one rarely
+-- listed item can't make everything look old. nil when nothing has an age (no prices, or all from TSM).
+local function WritPriceAge()
+  local ages = {}
+  for _, w in ipairs(WM.WRITS) do
+    for _, id in ipairs({ w.w, w.i }) do local a = AHAge(id); if a then ages[#ages + 1] = a end end
+  end
+  if #ages == 0 then return nil end
+  table.sort(ages)
+  return ages[floor((#ages + 1) / 2)]
+end
+WM.WritPriceAge = WritPriceAge
 
 -- Reagent price: vendor price if it is a vendor reagent, else AH.
 local function ReagentPrice(id)
@@ -1507,7 +1563,8 @@ local function BuildFrame()
   UI.btnShop:HookScript("OnEnter", function(s)
     GameTooltip:SetOwner(s, "ANCHOR_TOP")
     GameTooltip:AddLine(s.text:GetText() or "Search")
-    GameTooltip:AddLine("Searches the Auction House through Auctionator. Results show in Auctionator's Shopping tab.", 1, 1, 1, true)
+    GameTooltip:AddLine(HasAuctionator() and "Searches the Auction House through Auctionator. Results show in Auctionator's Shopping tab, and the prices update here."
+      or "Searches the Auction House itself (Auctionator isn't loaded) and keeps the lowest prices. Press again to stop.", 1, 1, 1, true)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(col("gold", "Nothing selected:") .. " every row in the list (follows your filters)", 1, 1, 1, true)
     GameTooltip:AddLine(col("gold", "One or more selected:") .. " just those rows", 1, 1, 1, true)
@@ -1707,10 +1764,14 @@ local function UpdateHeader()
     UI.status:SetText(col("grey", camp.name .. " — not discovered yet"))
   end
   local fav, icon = GetFavor()
-  local ah = (HasAuctionator() or HasTSM()) and "" or col("red", "Auctionator or TSM needed for prices   ")
-  if ah == "" then
-    -- freshness of writ prices: newest age among the three sealed writs
+  local ah = ""
+  do
+    -- freshness of writ prices: typical age of the prices in use
     local age = WritPriceAge()
+    if not age and not HasTSM() and not HasAuctionator() then
+      local t = OwnTable()
+      if not (t and next(t)) then ah = col("orange", "no prices yet: press Scan all at the AH   ") end
+    end
     -- Auctionator only records the calendar day an item was seen (local midnight), so 1 just means "yesterday"
     if age and age >= 2 then ah = col("orange", fmt("prices %dd old   ", age))
     elseif age == 1 then ah = col("grey", "prices 1d old   ") end
@@ -1833,8 +1894,13 @@ local function WritTooltip(row, e)
     elseif e.net <= 0 then GameTooltip:AddDoubleLine("Net cost", col("grey", "missing a price"))
     else GameTooltip:AddDoubleLine("Net cost", Money(e.net)) end
   end
-  local age = AHAge(w.i)
-  if age then GameTooltip:AddLine(col("grey", age == 0 and "AH price seen today" or age == 1 and "AH price seen yesterday" or fmt("AH price is %d days old", age))) end
+  for _, it in ipairs({ { w.w, "Writ" }, { w.i, "Item" } }) do
+    local p, src, age = PriceInfo(it[1])
+    if p then
+      local when = src == "TSM" and "TSM app data" or (age == 0 and "seen today" or age == 1 and "seen yesterday" or fmt("%d days old", age or 0))
+      GameTooltip:AddLine(col("grey", fmt("%s price: %s, %s", it[2], src == "scan" and "WritMaster scan" or src, when)))
+    end
+  end
   local cname, map, x, y, learned = Customer(w)
   if map then
     GameTooltip:AddDoubleLine("Customer", fmt("%s, %s (%.1f, %.1f)%s", cname, ZoneName(map), x, y, learned and col("grey", " learned") or ""))
@@ -2010,12 +2076,14 @@ end
 
 -- Search the AH (via Auctionator) for the selected rows, or every row in the list when nothing is selected.
 function WM:ShopSelected()
-  if not HasAuctionator() or type(Auctionator.API.v1.MultiSearchExact) ~= "function" then
-    Print("Auctionator search needs Auctionator loaded and the Auction House open."); return
-  end
+  local useAuctionator = HasAuctionator() and type(Auctionator.API.v1.MultiSearchExact) == "function"
+  -- a built-in scan is running: pressing again stops it
+  if WM.NativeScanRunning and WM.NativeScanRunning() then WM.StopNativeScan(true) return end
   local terms, seen, missing = {}, {}, 0
+  local ids, seenId = {}, {}
   local function add(id)
     if not id then return end
+    if not seenId[id] then seenId[id] = true; ids[#ids + 1] = id end
     local n = ItemName(id)
     if not n then missing = missing + 1 elseif not seen[n] then seen[n] = true; terms[#terms + 1] = n end
   end
@@ -2051,6 +2119,12 @@ function WM:ShopSelected()
       all = true
       for _, r in ipairs(data) do if r.w then addWrit(r.w, r.owned) end end
     end
+  end
+  -- no Auctionator: WritMaster searches the AH itself and keeps the prices
+  if not useAuctionator then
+    if #ids == 0 then Print("Nothing to search in this list.") return end
+    if WM.StartNativeScan then WM.StartNativeScan(ids) end
+    return
   end
   if #terms == 0 then
     Print(missing > 0 and "Item names are still loading. Press it again in a moment." or "Nothing to search in this list."); return
@@ -2329,6 +2403,20 @@ local function ShowInfo()
   local camp = WM.CAMP[faction]
   local name, reaction, cur = GetRep()
   add(col("gold", camp.name) .. col("grey", "  —  " .. camp.where))
+  do
+    -- where the numbers come from, so two characters showing different prices makes sense
+    local srcs = {}
+    if st.preferTSM and HasTSM() then srcs[#srcs + 1] = "TSM (TSM app data)" end
+    if HasAuctionator() then srcs[#srcs + 1] = "Auctionator" end
+    local own = WM.db.prices and WM.db.prices[OwnKey()]
+    if own and next(own) then srcs[#srcs + 1] = "WritMaster's own scan" end
+    if not st.preferTSM and HasTSM() then srcs[#srcs + 1] = "TSM as backup" end
+    local known = 0
+    for _ in pairs(WM.cdb.known or {}) do known = known + 1 end
+    add(col("gold", "Prices") .. col("grey", fmt("  %s. %s auction house on %s: each faction has its own AH, so prices differ between Alliance and Horde characters.",
+      #srcs > 0 and table.concat(srcs, ", ") or "none yet (press Scan all at the AH)", faction, GetRealmName and GetRealmName() or "this realm")))
+    add(col("grey", fmt("  Crafting costs use the recipes this character knows (%d writ recipes), so they can differ between your characters too.", known)))
+  end
   if cur then
     local nextGoal
     for _, g in ipairs(WM.REP_GOALS) do if cur < g[2] then nextGoal = g; break end end

@@ -62,7 +62,7 @@ Type `/writ` to open it, or click the minimap button.
 ## Requirements
 
 - WoW: Forever (Interface 16001)
-- [Auctionator](https://www.curseforge.com/wow/addons/auctionator) for prices and shopping lists (strongly recommended)
+- [Auctionator](https://www.curseforge.com/wow/addons/auctionator) for prices and shopping lists (recommended). Without it, Scan all searches the AH itself.
 - TradeSkillMaster (optional) as a second price source
 - TomTom (optional) for arrow waypoints
 
